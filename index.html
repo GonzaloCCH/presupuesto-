@@ -190,7 +190,7 @@ body{padding-bottom:82px!important}
 <body>
 <header id="top"></header>
 <main id="app"></main>
-<div id="act"><button onclick="openSh('p')">＋ Presupuesto</button><button class="alt" onclick="openSh('s')">＋ Salida</button></div>
+<div id="act"><button class="alt" onclick="openSh('s')">＋ Salida</button></div>
 <div id="sheet" onclick="if(event.target===this)closeSh()"></div>
 <div id="toast" role="status"></div>
 <script>
@@ -232,11 +232,36 @@ function lst(L){return L.indexOf("cfg.")===0?S.cfg[L.slice(4)]:S[L]}
 function P(g,k){return sum(S.plan.filter(function(x){return x.g===g&&x.k===k}))+sum(S.sob.filter(function(x){return x.g===g&&x.k===k}))}
 function U(g,k){return sum(S.sal.filter(function(x){return x.g===g&&x.k===k}))}
 function stt(p,u){var so=R(p-u);return !p?{t:u?"sin presupuesto":"sin movimiento",c:"mu",so:so}:so<0?{t:"excedido",c:"or",so:so}:so===0?{t:"agotado",c:"rd",so:so}:{t:"disponible",c:"ok",so:so}}
-function isCardAcct(c){return !!(S.tc&&S.tc.cta&&S.tc.cta===c)}
-function cardSpent(){return S.tc&&S.tc.cta?R(sum(S.sal.filter(function(x){return x.p===S.tc.cta}))):0}
-function cardPaid(){return R(sum(S.tcp))}
+function isCardAcct(c){return false}
+function cardSpent(){return R(sum(S.tcm||[]))}
+function syncCardMirror(x){
+  var m=(S.tcm||[]).filter(function(y){return y.sourceSalId===x.id})[0];
+  if(x.tc){
+    var g=by(S.cfg.gastos,x.g)||{};
+    if(!m){m={id:id(),sourceSalId:x.id};S.tcm.push(m)}
+    m.n=x.gn||g.n||"Gasto";m.m=Number(x.m)||0;m.f=x.f||today();m.nt=x.nt||"";m.p=x.p||"";
+  }else if(m){S.tcm=S.tcm.filter(function(y){return y.sourceSalId!==x.id})}
+}
+function cardPaid(){return R(sum(S.tcp||[]))}
 function cardDebt(){return Math.max(0,R(cardSpent()-cardPaid()))}
 function budgetAccounts(){return S.cfg.cuentas.filter(function(c){return !isCardAcct(c.id)})}
+function isoParts(s){var a=String(s||"").split("-");if(a.length!==3)return null;var y=+a[0],m=+a[1],d=+a[2];return y>0&&m>=1&&m<=12&&d>=1&&d<=31?{y:y,m:m,d:d}:null}
+function cardCutDay(){var n=parseInt(S.tc&&S.tc.cutDay,10);return n>=1&&n<=31?n:0}
+function cardPayDay(){var n=parseInt(S.tc&&S.tc.payDay,10);return n>=1&&n<=31?n:0}
+function cardMonthDate(y,m,d){var last=new Date(Date.UTC(y,m,0)).getUTCDate();return y+"-"+("0"+m).slice(-2)+"-"+("0"+Math.min(d,last)).slice(-2)}
+function cardShiftMonth(y,m,step){var z=new Date(Date.UTC(y,m-1+step,1));return {y:z.getUTCFullYear(),m:z.getUTCMonth()+1}}
+function cardAddDays(s,n){var p=isoParts(s);if(!p)return "";var z=new Date(Date.UTC(p.y,p.m-1,p.d+n));return z.getUTCFullYear()+"-"+("0"+(z.getUTCMonth()+1)).slice(-2)+"-"+("0"+z.getUTCDate()).slice(-2)}
+function cardCycleForDate(s){var p=isoParts(s),cut=cardCutDay();if(!p||!cut)return "";var end=cardMonthDate(p.y,p.m,cut);if(s<=end)return end;var nm=cardShiftMonth(p.y,p.m,1);return cardMonthDate(nm.y,nm.m,cut)}
+function cardPaymentCycle(s){var p=isoParts(s),cut=cardCutDay();if(!p||!cut)return "";var end=cardMonthDate(p.y,p.m,cut);if(s>=end)return end;var pm=cardShiftMonth(p.y,p.m,-1);return cardMonthDate(pm.y,pm.m,cut)}
+function cardDueDate(end){var p=isoParts(end),cut=cardCutDay(),pay=cardPayDay();if(!p||!cut||!pay)return "";var m=pay<=cut?cardShiftMonth(p.y,p.m,1):{y:p.y,m:p.m};return cardMonthDate(m.y,m.m,pay)}
+function cardCycleStart(end){var p=isoParts(end),cut=cardCutDay();if(!p||!cut)return "";var pm=cardShiftMonth(p.y,p.m,-1);return cardAddDays(cardMonthDate(pm.y,pm.m,cut),1)}
+function cardCycleLabel(end){var start=cardCycleStart(end);return start?"Del "+fd(start)+" al "+fd(end):fd(end)}
+function cardMovementCycle(x){return x.cycleEnd||cardCycleForDate(x.f)}
+function cardPaymentCycleOf(x){return x.cycleEnd||cardPaymentCycle(x.f)}
+function cardCycles(){var d={};(S.tcm||[]).forEach(function(x){var k=cardMovementCycle(x);if(k)d[k]=1});(S.tcp||[]).forEach(function(x){var k=cardPaymentCycleOf(x);if(k)d[k]=1});var cur=cardCycleForDate(today());if(cur)d[cur]=1;return Object.keys(d).sort().reverse()}
+function cardSpentCycle(end){return R(sum((S.tcm||[]).filter(function(x){return cardMovementCycle(x)===end})))}
+function cardPaidCycle(end){return R(sum((S.tcp||[]).filter(function(x){return cardPaymentCycleOf(x)===end})))}
+function cardPendingCycle(end){return Math.max(0,R(cardSpentCycle(end)-cardPaidCycle(end)))}
 function kOfDate(f){if(!f)return "";var a=String(f).split("-");if(a.length<3)return "";return a[0]+"-"+a[1]+"-"+(+a[2]<=15?1:2)}
 function curKey(){var d=new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+(d.getDate()<=15?1:2)}
 function flowC(c,pred){
@@ -252,7 +277,7 @@ function bal(c,k){
   k=k||key();
   var pr=flowC(c,function(q){return q<k}),cu=flowC(c,function(q){return q===k}),pv=R(pr.a+pr.b-pr.g);
   return {a:cu.a,b:cu.b,g:cu.g,p:pv,d:R(pv+cu.a+cu.b-cu.g)}}
-function surplusAcct(c){var k=key(),inK=function(x){return (x.k||"")<=k},a=sum(S.sob.filter(function(x){return x.p===c&&!x.g&&inK(x)})),ti=sum(S.transfers.filter(function(x){return x.to===c&&inK(x)})),to=sum(S.transfers.filter(function(x){return x.from===c&&inK(x)})),legacy=sum(S.sob.filter(function(x){return x.p===c&&x.g&&inK(x)})),newOut=sum(S.sal.filter(function(x){return x.p===c&&x.sob&&!x.sb&&inK(x)}));return R(a+ti-to-legacy-newOut+acumSur(c))}
+function surplusAcct(c){if(isCardAcct(c))return 0;var k=key(),inK=function(x){return (x.k||"")<=k},a=sum(S.sob.filter(function(x){return x.p===c&&!x.g&&inK(x)})),ti=sum(S.transfers.filter(function(x){return x.to===c&&inK(x)})),to=sum(S.transfers.filter(function(x){return x.from===c&&inK(x)})),legacy=sum(S.sob.filter(function(x){return x.p===c&&x.g&&inK(x)})),newOut=sum(S.sal.filter(function(x){return x.p===c&&x.sob&&!x.sb&&inK(x)}));return R(a+ti-to-legacy-newOut+acumSur(c))}
 function acumSur(c){var k=key();return sum(S.acum.filter(function(x){return x.p===c&&(kOfDate(x.f)||"")<=k}))}
 function surplusOK(){return S.cfg.cuentas.every(function(c){return surplusAcct(c.id)>=-0.004})}
 function tcs(){if(S.tc&&S.tc.cta){var c=by(S.cfg.cuentas,S.tc.cta);if(c)return {rc:[c],cons:cardDebt(),ret:Math.max(0,R((S.tc.lim||0)-cardDebt())),card:true,spent:cardSpent(),paid:cardPaid()}}var rc=S.cfg.cuentas.filter(function(c){return c.r});if(!rc.length)return null;var s=0,rt=0;rc.forEach(function(c){var a=ac(c);s+=a.cons;rt+=a.ret});return {rc:rc,cons:R(s-sum(S.tcp)),ret:R(rt)}}
@@ -266,12 +291,14 @@ function inUse(k,i){var c=S.cfg;
   return false}
 function mig(){
   if(!S.cfg)S.cfg={cats:[],tipos:[],cuentas:[],ubic:[],gastos:[]};
-  ["plan","sal","acum","deudas","pagos","pl","tcp","vc","sob","grupos"].forEach(function(k){S[k]=S[k]||[]});
+  ["plan","sal","acum","deudas","pagos","pl","tcp","tcm","vc","sob","grupos"].forEach(function(k){S[k]=S[k]||[]});
   S.transfers=S.transfers||[];S.ing=S.ing||{};S.ps=S.ps||{F:0,V:0};S.pin={};S.tc=S.tc||{lim:0};S.ui=S.ui||{st:"esfera",c:{}};S.ui.c=S.ui.c||{};
-  /* En versiones antiguas la cuenta de tarjeta se guardaba como retenida. Recuperarla una sola vez. */
-  if(!S.tc.cta){var legacy=S.cfg.cuentas.filter(function(c){return c.r});if(legacy.length===1)S.tc.cta=legacy[0].id;}
+  if(S.tc.cutDay===undefined)S.tc.cutDay=0;if(S.tc.payDay===undefined)S.tc.payDay=0;if(S.tc.lim===undefined)S.tc.lim=0;
+  /* La tarjeta ya no se asigna a una cuenta: se marca desde el formulario de Salidas. */
+  S.tc.cta="";
   S.cfg.cuentas.forEach(function(c){c.r=false;});
-  if(!S.alwaysSal)S.alwaysSal=S.tc.cta?[S.tc.cta]:[];
+  if(!S.alwaysSal)S.alwaysSal=[];
+  S.tc.importedSalIds=S.tc.importedSalIds||[];
   S.pl=S.pl.filter(function(x){return by(S.cfg.gastos,x.g)});
   S.cfg.gastos.forEach(function(g){if(!S.pl.some(function(x){return x.g===g.id}))S.pl.push({id:id(),tp:tpOf(g.t),g:g.id,m:0,p:""})});
   S.pl.forEach(function(x){var g=by(S.cfg.gastos,x.g);if(g&&g.t)x.tp=tpOf(g.t)});
@@ -279,23 +306,42 @@ function mig(){
 function tpOf(t){var x=by(S.cfg.tipos,t);return x&&/^fij/i.test(x.n)?"F":"V"}
 function ac(c){var b=bal(c.id);if(isCardAcct(c.id))return {d:b.d,ret:0,cons:cardDebt(),lib:0,b:b};return {d:b.d,ret:0,cons:0,lib:0,b:b}}
 function sobr(k){return R((S.ing[k]||0)-sum(S.plan.filter(function(x){return x.k===k}))-sum(S.sob.filter(function(x){return x.k===k&&!x.g}))+sum(S.transfers.filter(function(x){return x.k===k&&!x.to})))}
+function setIncome(v){var n=Number(v);if(!isFinite(n)||n<0){msg("El ingreso debe ser un monto igual o mayor que 0.");draw();return}S.ing[key()]=R(n);save();draw()}
+function budgetDiagnostics(k){
+  var warnings=[],income=Number(S.ing[k]||0),free=sobr(k),assigned=R(income-free);
+  if(!Object.prototype.hasOwnProperty.call(S.ing,k))warnings.push("Aún no anotaste el ingreso real de esta quincena. El monto se guarda por quincena y puede variar.");
+  if(free< -0.004){
+    var items=S.plan.filter(function(x){return x.k===k}).map(function(x){var g=by(S.cfg.gastos,x.g)||{};return (g.n||"Gasto")+" "+f(x.m)});
+    var extra=sum(S.sob.filter(function(x){return x.k===k&&!x.g}));
+    warnings.push("Asignaste "+f(-free)+" más que el ingreso de esta quincena. Revisa "+(items.length?items.join(" · "):"los montos presupuestados")+(extra>0?" y los "+f(extra)+" distribuidos del sobrante.":"."));
+  }
+  S.cfg.gastos.forEach(function(g){
+    var budget=R(carryG(g.id,k)+P(g.id,k)),spent=sum(S.sal.filter(function(x){return x.g===g.id&&x.k===k&&!x.sob&&!x.sb}));
+    if(spent>budget+0.004)warnings.push("«"+g.n+"»: salidas "+f(spent)+" frente a "+f(budget)+" disponibles; excedido por "+f(spent-budget)+".");
+  });
+  budgetAccounts().forEach(function(c){var b=bal(c.id,k);if(b.d< -0.004)warnings.push("La cuenta «"+c.n+"» termina en "+f(b.d)+": saldo anterior "+f(b.p)+", asignado e incrementos "+f(b.a+b.b)+", salidas de la quincena "+f(b.g)+".")});
+  if(!warnings.length)return '<div class="card"><div class="tag ok">✓ Sin desbalances detectados para esta quincena; las salidas no superan el presupuesto disponible ni dejan cuentas en negativo.</div></div>';
+  return '<div class="card"><h2>⚠️ Revisa estos montos</h2>'+warnings.map(function(x){return '<div class="tag or" style="margin:6px 0">'+esc(x)+'</div>'}).join("")+'</div>'
+}
 function mix(a,b,t){var x=parseInt(a.slice(1),16),y=parseInt(b.slice(1),16),r=function(s){return Math.round(((x>>s)&255)*(1-t)+((y>>s)&255)*t)};return "#"+[16,8,0].map(function(s){return ("0"+r(s).toString(16)).slice(-2)}).join("")}
 function cv(c){return "--c:"+c+";--c1:"+mix(c,"#ffffff",0.5)+";--c2:"+mix(c,"#000000",0.35)}
-var IC=[["ini","🏠","Inicio"],["res","📊","Resumen"],["pre","🧮","Presup."],["sal","💸","Salidas"],["cue","🏦","Cuentas"],["deu","🧾","Deudas"],["fij","📌","Fijos"],["aju","⚙️","Ajustes"]];
-var DEFC={ini:"#3B82F6",res:"#8B5CF6",pre:"#6366F1",sal:"#F59E0B",cue:"#06B6D4",deu:"#EF4444",fij:"#EC4899",aju:"#64748B"};
+var IC=[["ini","🏠","Inicio"],["pre","🧮","Presup."],["sal","💸","Salidas"],["cue","🏦","Cuentas"],["deu","🧾","Deudas"],["fij","📌","Fijos"],["aju","⚙️","Ajustes"]];
+var DEFC={ini:"#3B82F6",pre:"#6366F1",sal:"#F59E0B",cue:"#06B6D4",deu:"#EF4444",fij:"#EC4899",aju:"#64748B"};
 function ucol(k){return S.ui.c[k]||DEFC[k]}
 /* edición genérica */
 function ch(L,i,p,n){return ' onchange="up(\''+L+'\',\''+i+'\',\''+p+'\',this.value'+(n?',1':'')+')"'}
-function up(L,i,p,v,n){var x=by(lst(L),i);if(!x)return;if(p==="n"&&!v.trim())return;var old=x[p];x[p]=n?(+v||0):v;if((L==="sob"||L==="transfers")&&!surplusOK()){x[p]=old;msg("Ese cambio dejaría una cuenta con sobrante en negativo.");draw();return}save();draw()}
+function up(L,i,p,v,n){if(L==="plan"&&p==="m"){setPlanAmount(i,v);return}if(L==="tcp"&&p==="m"){setCardPaymentAmount(i,v);return}var x=by(lst(L),i);if(!x)return;if(p==="n"&&!v.trim())return;if(L==="acum"&&p==="o"&&!v.trim()){msg("Conserva el origen del dinero.");draw();return}if(n&&(!isFinite(+v)||+v<0)){msg("Escribe un monto válido, igual o mayor que 0.");draw();return}var old=x[p],oldK=x.k,guard=L==="sal"&&["m","p","f"].indexOf(p)>=0,before={};if(guard)budgetAccounts().forEach(function(c){before[c.id]=bal(c.id).d});x[p]=n?(+v||0):v;if(L==="sal"&&p==="f")x.k=kOfDate(v)||x.k;if(L==="sal"&&x.tc)syncCardMirror(x);if(guard&&budgetAccounts().some(function(c){var now=bal(c.id).d,was=before[c.id]||0;return now<was-0.004||(was>=-0.004&&now< -0.004)})){x[p]=old;x.k=oldK;msg("Ese cambio dejaría una cuenta sin fondos suficientes; revisa el monto o la cuenta.");draw();return}if(L==="sob"&&sobr(x.k)<-0.004){x[p]=old;msg("Ese cambio supera el sobrante de la quincena.");draw();return}if((L==="sob"||L==="transfers")&&!surplusOK()){x[p]=old;x.k=oldK;msg("Ese cambio dejaría una cuenta con sobrante en negativo.");draw();return}save();draw()}
+function setCardPaymentAmount(i,v){var x=by(S.tcp,i),m=Number(v);if(!x)return;if(!isFinite(m)||m<0){msg("Escribe un monto válido, igual o mayor que 0.");draw();return}var end=cardPaymentCycleOf(x),other=sum(S.tcp.filter(function(y){return y.id!==i&&cardPaymentCycleOf(y)===end})),max=Math.max(0,R(cardSpentCycle(end)-other));if(m>max+0.004){msg("El pago no puede superar el saldo de ese corte: "+f(max)+".");draw();return}x.m=R(m);save();draw()}
+function setPlanAmount(i,v){var x=by(S.plan,i),m=Number(v);if(!x)return;if(!isFinite(m)||m<0){msg("Escribe un monto válido, igual o mayor que 0.");draw();return}var extra=R(m-Number(x.m||0)),free=sobr(x.k);if(extra>free+0.004){msg("Solo quedan "+f(Math.max(0,free))+" sin asignar en esta quincena.");draw();return}x.m=R(m);save();draw()}
 function rm(L,i){var c=L.indexOf("cfg.")===0;
   if(L==="sob"){var xs=by(S.sob,i);if(xs&&xs.p&&surplusAcct(xs.p)-xs.m<-0.004){msg("No se puede eliminar: ese sobrante ya se movió o se gastó. Devuélvelo primero al sobrante.");return}}
   if(L==="transfers"){var xt=by(S.transfers,i);if(xt&&xt.to&&surplusAcct(xt.to)-xt.m<-0.004){msg("No se puede eliminar: la cuenta destino ya usó ese sobrante.");return}}if(c&&inUse(L.slice(4),i)){msg("No se puede eliminar: está en uso.");return}
-  if(L==="sal"){var x0=by(S.sal,i);if(x0&&x0.sb)S.sob=S.sob.filter(function(y){return y.id!==x0.sb})}
+  if(L==="sal"){var x0=by(S.sal,i);if(x0&&x0.sb)S.sob=S.sob.filter(function(y){return y.id!==x0.sb});S.tcm=(S.tcm||[]).filter(function(y){return y.sourceSalId!==i})}if(L==="tcm"){var cm=by(S.tcm,i);if(cm&&cm.sourceSalId)S.sal=S.sal.filter(function(y){return y.id!==cm.sourceSalId})}if(L==="tcm"){var cm=by(S.tcm,i);if(cm&&cm.sourceSalId)S.sal=S.sal.filter(function(y){return y.id!==cm.sourceSalId})}
   var nl=lst(L).filter(function(x){return x.id!==i});if(c)S.cfg[L.slice(4)]=nl;else S[L]=nl;
   if(L==="deudas")S.pagos=S.pagos.filter(function(x){return x.d!==i});V.ed="";save();draw()}
 function form(L,x,fl){return '<div class="ef">'+fl.map(function(c){var h='<label>'+c[1]+'</label>';
-  h+=c[2]==="s"?'<select'+ch(L,x.id,c[0])+'>'+op(c[3],x[c[0]],"—")+'</select>':'<input type="'+(c[2]==="n"?'number" inputmode="decimal" step="0.01':c[2]==="d"?'date':'text')+'" value="'+esc(x[c[0]])+'"'+ch(L,x.id,c[0],c[2]==="n")+'>';return h}).join("")+'<button class="ghost" onclick="rm(\''+L+'\',\''+x.id+'\')">Eliminar</button></div>'}
-function FP(){return [["g","Gasto","s",S.cfg.gastos],["m","Monto","n"],["p","Cuenta","s",S.cfg.cuentas],["f","Fecha","d"],["nt","Notas","t"]]}
+  h+=c[2]==="s"?'<select'+ch(L,x.id,c[0])+'>'+op(c[3],x[c[0]],"—")+'</select>':'<input type="'+(c[2]==="n"?'number" inputmode="decimal" step="0.01" min="0':c[2]==="d"?'date':'text')+'" value="'+esc(x[c[0]])+'"'+ch(L,x.id,c[0],c[2]==="n")+'>';return h}).join("")+'<button class="ghost" onclick="rm(\''+L+'\',\''+x.id+'\')">Eliminar</button></div>'}
+function FP(){return [["g","Gasto","s",S.cfg.gastos],["m","Monto","n"],["p","Cuenta","s",budgetAccounts()],["f","Fecha","d"],["nt","Notas","t"]]}
 function hd(k,t,s,np){return '<div class="hd" onclick="tg(\''+k+'\')"><div><b>'+t+'</b><div class="tag">'+s+'</div></div><span class="hr"><span class="tgb">'+(V.o[k]?"Ocultar ▾":"Ver ▸")+'</span></span></div>'}
 function kv(a,b){return '<div class="kv"><span>'+a+'</span><b>'+b+'</b></div>'}
 function head(){return '<div class="grid"><input type="month" value="'+V.mes+'" onchange="V.mes=this.value||V.mes;V.auto=false;draw()"><select onchange="V.q=+this.value;V.auto=false;draw()"><option value="1"'+(V.q==1?" selected":"")+'>1ª quincena</option><option value="2"'+(V.q==2?" selected":"")+'>2ª quincena</option></select></div>'}
@@ -306,19 +352,15 @@ function lineP(x){
   return '<div class="item item-editable"><div class="row" onclick="ted(\'plan:'+x.id+'\')" style="cursor:pointer"><b class="'+s.c+'">'+esc(g.n)+'</b><span class="amt '+s.c+'">'+f(x.m)+'</span><button class="delete-x '+s.c+'" title="Eliminar gasto" onclick="event.stopPropagation();rm(\'plan\',\''+x.id+'\')">×</button></div><div class="tag">'+s.t+(low?' · por agotarse':'')+' · Salida '+f(b.used)+' · Sobra '+f(s.so)+'</div>'
    +(cin>0.004?'<div class="tag">Saldo anterior '+f(cin)+' ('+carryDet(x.g,x.k)+') · Total disponible '+f(remG(x.g,x.k))+'</div>':'')
    +later.map(function(u){return '<div class="tag rd">Usado en '+qs(u.k)+' · '+fd(u.f)+' · '+f(u.m)+'</div>'}).join("")
-   +(V.ed==="plan:"+x.id?'<div class="tag" style="margin-top:6px">El monto y la cuenta solo se cambian en Gastos fijos. Aquí puedes ajustar la fecha o las notas, o eliminar el gasto.</div>'+form("plan",x,[["f","Fecha","d"],["nt","Notas","t"]]):'')+'</div>'}
+   +(V.ed==="plan:"+x.id?'<div class="tag" style="margin-top:6px">El monto sugerido viene de Gastos fijos. Puedes cambiarlo solo para esta quincena; el gasto fijo no se modifica.</div>'+form("plan",x,[["m","Monto de esta quincena","n"],["f","Fecha","d"],["nt","Notas","t"]]):'')+'</div>'}
 function salRows(all){var ac={};return S.sal.filter(function(x){return all||x.k===key()}).map(function(x){var kk=x.g+"|"+x.k;ac[kk]=(ac[kk]||0)+x.m;var p=x.sob?0:R(carryG(x.g,x.k)+P(x.g,x.k));return {x:x,p:p,a:ac[kk],s:stt(p,ac[kk])}})}
 function lineS(r){
   var x=r.x,g=by(S.cfg.gastos,x.g)||{n:"(eliminado)"},name=x.gn||g.n;
   return '<div class="item item-editable"><div class="row" onclick="ted(\'sal:'+x.id+'\')" style="cursor:pointer"><b class="'+(x.sob?'or':r.s.c)+'">'+esc(name)+'</b><span class="amt '+(x.sob?'or':isCardAcct(x.p)?'rd':r.s.c)+'">'+f(x.m)+'</span><button class="delete-x '+(x.sob?'or':isCardAcct(x.p)?'rd':r.s.c)+'" title="Eliminar salida" onclick="event.stopPropagation();rm(\'sal\',\''+x.id+'\')">×</button></div>'
-   +'<div class="tag">'+(x.sob?'Salida del sobrante':r.s.t)+' · '+fd(x.f)+' · '+nmx(S.cfg.cuentas,x.p)+(x.sb?' · del sobrante':'')+(x.nt?' · '+esc(x.nt):'')+(V.all?' · '+nom(x.k):'')+'</div>'
-   +(x.sob?'<div class="tag">Sobrante disponible en cuenta: '+f(surplusAcct(x.p))+'</div>':'<div class="tag">Presupuesto '+f(r.p)+' · acumulado '+f(r.a)+' · sobrante '+f(r.s.so)+'</div>')+(V.ed==="sal:"+x.id?(x.sob?form("sal",x,[["gn","Nombre del gasto","t"],["c","Categoría","s",S.cfg.cats],["t","Tipo","s",S.cfg.tipos],["m","Monto","n"],["p","Cuenta","s",S.cfg.cuentas],["f","Fecha","d"],["nt","Notas","t"]]):form("sal",x,FP())):'')+'</div>'}
+   +'<div class="tag">'+(x.sob?'Salida del sobrante':r.s.t)+' · '+fd(x.f)+' · '+nmx(S.cfg.cuentas,x.p)+(x.sb?' · del sobrante':'')+(x.tc?' · Tarjeta de crédito':'')+(x.nt?' · '+esc(x.nt):'')+(V.all?' · '+nom(x.k):'')+'</div>'
+   +(x.sob?'<div class="tag">Sobrante disponible en cuenta: '+f(surplusAcct(x.p))+'</div>':'<div class="tag">Presupuesto '+f(r.p)+' · acumulado '+f(r.a)+' · sobrante '+f(r.s.so)+'</div>')+(V.ed==="sal:"+x.id?(x.sob?form("sal",x,[["gn","Nombre del gasto","t"],["c","Categoría","s",S.cfg.cats],["t","Tipo","s",S.cfg.tipos],["m","Monto","n"],["p","Cuenta","s",budgetAccounts()],["f","Fecha","d"],["nt","Notas","t"]]):form("sal",x,FP())):'')+'</div>'}
 function backPreview(){
   if(!V.sheet)return "";
-  if(V.sheet==="p"){
-    var g=V.previewG||"",x=by(S.cfg.gastos,g),p=g?P(g,key()):0,u=g?U(g,key()):0,st=stt(p,u),cin=g?carryG(g,key()):0;
-    return '<div id="bgPreview" class="card"><h2>Presupuesto detrás del formulario</h2>'+(x?'<div class="kv"><span>'+esc(x.n)+'</span><b>'+f(p)+'</b></div>'+kv("Salidas registradas",f(u))+(cin>0.004?kv("Saldo anterior",f(cin))+kv("Total disponible",'<span class="ok">'+f(R(cin+st.so))+'</span>'):kv("Disponible",'<span class="'+st.c+'">'+f(st.so)+'</span>')):'<div class="empty">'+(preGastos().length?"Selecciona un gasto para consultar su presupuesto.":"Ya agregaste todos tus gastos a esta quincena.")+'</div>')+'</div>';
-  }
   var rows=S.sal.filter(function(x){return x.k===key()}).slice().reverse().slice(0,5);
   return '<div id="bgPreview" class="card"><h2>Últimas salidas de esta quincena</h2>'+(rows.length?rows.map(function(x){var g=by(S.cfg.gastos,x.g)||{};return '<div class="kv"><span>'+esc(x.gn||g.n||"Salida")+' · '+fd(x.f)+'</span><b>'+f(x.m)+'</b></div>'}).join(""):'<div class="empty">Aún no hay salidas registradas.</div>')+'</div>';
 }
@@ -326,14 +368,14 @@ function refreshPreview(){var e=document.getElementById("bgPreview");if(e){var d
 
 /* inicio */
 function rowC(c){
-  var a=ac(c),card=isCardAcct(c.id);
-  if(card)return '<div class="item account-item"><div class="row"><b>💳 '+esc(c.n)+'</b><span class="amt '+(a.d<0?"or":"ok")+'">'+f(a.d)+'</span></div><div class="tag card-summary">Disponible '+f(a.d)+' · salidas '+f(cardSpent())+' · pagos '+f(cardPaid())+'</div></div>';
-  return '<div class="item account-item"><div class="row"><b>'+esc(c.n)+'</b><span class="amt '+(a.d<0?"or":"ok")+'">'+f(a.d)+'</span></div><div class="tag">'+(a.b.p?'Anterior '+f(a.b.p)+' · ':'')+'Ingresos '+f(a.b.a+a.b.b)+' · gastados '+f(a.b.g)+'</div></div>'}
+  var a=ac(c);
+  return '<div class="item account-item"><div class="row"><b>'+esc(c.n)+'</b><span class="amt '+(a.d<0?"or":"ok")+'">'+f(a.d)+'</span></div></div>'
+}
 function grpRow(g){
   var m=g.ids.map(function(i){return by(S.cfg.cuentas,i)}).filter(Boolean),d=R(m.reduce(function(t,c){var a=ac(c);return t+a.d+a.ret},0)),k="sg"+g.id;
   return '<div class="item">'+hd(k,"👥 "+esc(g.n),'Total de las cuentas <b class="'+(d<0?"or":"ok")+'">'+f(d)+'</b> · '+m.length+' cuentas',true)+(V.o[k]?m.map(rowC).join(""):'')+'</div>'}
 function saldoCard(){
-  var L=S.cfg.cuentas,tot=R(L.reduce(function(t,c){return t+(isCardAcct(c.id)?0:ac(c).d)},0)),h='<div class="card">'+hd("sd","Saldo por cuenta",'Disponible <b class="'+(tot<0?"or":"ok")+'">'+f(tot)+'</b>');
+  var L=S.cfg.cuentas,tot=R(L.reduce(function(t,c){return t+ac(c).d},0)),h='<div class="card">'+hd("sd","Saldo por cuenta",'Disponible <b class="'+(tot<0?"or":"ok")+'">'+f(tot)+'</b>');
   if(isO("sd")){
     if(!L.length)h+='<div class="empty">Agrega tus cuentas en Ajustes.</div>';
     var gi={};S.grupos.forEach(function(g){g.ids.forEach(function(i){gi[i]=1});h+=grpRow(g)});
@@ -341,7 +383,7 @@ function saldoCard(){
     h+=kv("Disponible total",f(tot))}
   return h+'</div>'}
 function ini(){
-  var tiles=[['res','📊','Resumen','Consulta general'],['pre','🧮','Presupuesto','Montos asignados'],['sal','💸','Salidas','Gastos registrados'],['cue','🏦','Cuentas','Saldos y movimientos'],['deu','🧾','Deudas','Pagos pendientes'],['fij','📌','Gastos fijos','Control de gastos'],['aju','⚙️','Ajustes','Personaliza la app']];S.ui=S.ui||{};var brand=S.ui.brand||{},h='<div class="homehero">'+appLogo()+'<h1>'+esc(brand.title||'Presupuesto 2')+'</h1><div class="tag">'+esc(brand.sub===undefined?'Control de tu dinero':brand.sub)+'</div></div><div class="homegrid">';
+  var tiles=[['pre','🧮','Presupuesto',''],['sal','💸','Salidas','Gastos registrados'],['cue','🏦','Cuentas','Saldos y movimientos'],['deu','🧾','Deudas','Pagos pendientes'],['fij','📌','Gastos fijos','Control de gastos'],['aju','⚙️','Ajustes','Personaliza la app']];S.ui=S.ui||{};var brand=S.ui.brand||{},h='<div class="homehero">'+appLogo()+'<h1>'+esc(brand.title||'Presupuesto 2')+'</h1><div class="tag">'+esc(brand.sub===undefined?'Control de tu dinero':brand.sub)+'</div></div><div class="homegrid">';
   S.ui=S.ui||{};S.ui.tiles=S.ui.tiles||{};
   tiles.forEach(function(t){var z=S.ui.tiles[t[0]]||{},label=z.name||t[2],sub=z.sub===undefined?t[3]:z.sub,icon=z.image?'<img src="'+z.image+'" alt="">':'<span class="ic" style="'+cv(ucol(t[0]))+'">'+esc(z.icon||t[1])+'</span>',color=z.color||'#145DA0';h+='<button class="hometile st-'+S.ui.st+'" style="--tile-color:'+esc(color)+'" onclick="go(\''+t[0]+'\')">'+icon+'<span class="tt"><b>'+esc(label)+'</b>'+(sub?'<small class="tile-sub">'+esc(sub)+'</small>':'')+'</span></button>'});
   h+='</div>';
@@ -368,15 +410,15 @@ function tplFor(g){return S.pl.filter(function(p){return p.g===g&&p.tp==="F"})[0
 function salGastos(){var k=key();return S.cfg.gastos.filter(function(g){return remG(g.id,k)>0.004})}
 function preOpts(){var sel=V.previewG||"";return '<option value="">Gasto…</option>'+preGastos().map(function(g){var t=tplFor(g.id),okk=t&&t.m>0&&t.p;return '<option value="'+g.id+'"'+(g.id===sel?' selected':'')+'>'+esc(g.n)+(okk?'':' · sin monto')+'</option>'}).join("")}
 function preGastos(){var k=key();return S.cfg.gastos.filter(function(g){return !S.plan.some(function(x){return x.g===g.id&&x.k===k})})}
-function alwaysSal(){return (S.alwaysSal||[]).filter(function(i){return by(S.cfg.cuentas,i)})}
+function alwaysSal(){return (S.alwaysSal||[]).filter(function(i){return by(S.cfg.cuentas,i)&&!isCardAcct(i)})}
 function salAccts(g){var ids=[],k=key();S.plan.filter(function(x){return x.g===g&&x.k<=k}).sort(function(a,b){return a.k<b.k?1:a.k>b.k?-1:0}).forEach(function(x){if(ids.indexOf(x.p)<0)ids.push(x.p)});alwaysSal().forEach(function(i){if(ids.indexOf(i)<0)ids.push(i)});return ids.map(function(i){return by(S.cfg.cuentas,i)}).filter(Boolean)}
-function salAcctOpts(g){if(!g)return '<option value="">Elige primero el gasto…</option>';var k=key(),lp=S.plan.filter(function(x){return x.g===g&&x.k<=k}).sort(function(a,b){return a.k<b.k?1:a.k>b.k?-1:0})[0],def=lp&&lp.p;return '<option value="">Cuenta…</option>'+salAccts(g).map(function(c){return '<option value="'+c.id+'"'+(c.id===def&&!isCardAcct(c.id)?' selected':'')+'>'+esc(c.n)+(isCardAcct(c.id)?' 💳':'')+'</option>'}).join("")}
+function salAcctOpts(g){if(!g)return '<option value="">Elige primero el gasto…</option>';var k=key(),lp=S.plan.filter(function(x){return x.g===g&&x.k<=k}).sort(function(a,b){return a.k<b.k?1:a.k>b.k?-1:0})[0],def=lp&&lp.p;return '<option value="">Cuenta…</option>'+budgetAccounts().map(function(c){return '<option value="'+c.id+'"'+(c.id===def?' selected':'')+'>'+esc(c.n)+'</option>'}).join("")}
 function onSalG(){var g=val("sg");V.salG=g;var sp=document.getElementById("sp"),sm=document.getElementById("sm");if(sp)sp.innerHTML=salAcctOpts(g);if(sm)sm.value=g&&remG(g)>0?remG(g):"";sinfo();refreshPreview()}
-function onPreG(){var g=val("pg");V.previewG=g;var t=g?tplFor(g):null,pm=document.getElementById("pm"),pp=document.getElementById("pp");if(pm)pm.value=t?t.m:"";piInfo();if(pp)pp.value=(t&&by(S.cfg.cuentas,t.p)&&!isCardAcct(t.p))?t.p:"";refreshPreview()}
-function sbAcctOpts(){return '<option value="">Cuenta con sobrante…</option>'+S.cfg.cuentas.filter(function(c){return surplusAcct(c.id)>0.004}).map(function(c){return '<option value="'+c.id+'">'+esc(c.n)+' · '+f(surplusAcct(c.id))+'</option>'}).join("")}
+function onPreG(){var g=val("pg");V.previewG=g;var t=g?tplFor(g):null,pm=document.getElementById("pm"),pp=document.getElementById("pp");if(pm)pm.value=t&&t.m>0?t.m:"";piInfo();if(pp)pp.value=(t&&by(S.cfg.cuentas,t.p)&&!isCardAcct(t.p))?t.p:"";refreshPreview()}
+function sbAcctOpts(){return '<option value="">Cuenta con sobrante…</option>'+budgetAccounts().filter(function(c){return surplusAcct(c.id)>0.004}).map(function(c){return '<option value="'+c.id+'">'+esc(c.n)+' · '+f(surplusAcct(c.id))+'</option>'}).join("")}
 function onSbp(){var p=val("sbp"),m=document.getElementById("sbm");if(m)m.value=p?Math.max(0,surplusAcct(p)):"";sbinfo()}
-function tgAS(i){S.alwaysSal=S.alwaysSal||[];var k=S.alwaysSal.indexOf(i);if(k>=0)S.alwaysSal.splice(k,1);else S.alwaysSal.push(i);save();draw()}
-function asCard(){var L=S.cfg.cuentas,h='<div class="card">'+hd("cfas","Cuentas que siempre aparecen en Salidas",alwaysSal().length+" marcadas");if(!isO("cfas"))return h+'</div>';return h+'<div class="tag" style="margin-bottom:6px">Además de la cuenta asignada a cada gasto, estas cuentas se ofrecen siempre al registrar una salida. Sirve para la tarjeta de crédito: pagas con ella y después transfieres de las otras cuentas.</div>'+(L.length?L.map(function(c){return '<label class="chk"><input type="checkbox"'+(alwaysSal().indexOf(c.id)>=0?' checked':'')+' onchange="tgAS(\''+c.id+'\')"> '+esc(c.n)+(isCardAcct(c.id)?' 💳':'')+'</label>'}).join(""):'<div class="tag">Primero agrega cuentas.</div>')+'</div>'}
+function tgAS(i){if(isCardAcct(i))return;S.alwaysSal=S.alwaysSal||[];var k=S.alwaysSal.indexOf(i);if(k>=0)S.alwaysSal.splice(k,1);else S.alwaysSal.push(i);save();draw()}
+function asCard(){var L=budgetAccounts(),h='<div class="card">'+hd("cfas","Cuentas que siempre aparecen en Salidas",alwaysSal().length+" marcadas");if(!isO("cfas"))return h+'</div>';return h+'<div class="tag" style="margin-bottom:6px">Estas cuentas aparecen al registrar salidas normales. La tarjeta se controla aparte y no se mezcla con el presupuesto.</div>'+(L.length?L.map(function(c){return '<label class="chk"><input type="checkbox"'+(alwaysSal().indexOf(c.id)>=0?' checked':'')+' onchange="tgAS(\''+c.id+'\')"> '+esc(c.n)+'</label>'}).join(""):'<div class="tag">Primero agrega cuentas.</div>')+'</div>'}
 /* ---- Imágenes de iconos: reducirlas para que quepan en el teléfono ---- */
 function shrinkImg(file,max,cb){var rd=new FileReader();rd.onerror=function(){msg("No se pudo leer la imagen.")};rd.onload=function(){var im=new Image();im.onerror=function(){msg("No se pudo abrir esa imagen.")};im.onload=function(){var s=Math.min(1,max/Math.max(im.width,im.height)),w=Math.max(1,Math.round(im.width*s)),h=Math.max(1,Math.round(im.height*s)),c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(im,0,0,w,h);cb(c.toDataURL("image/png"))};im.src=rd.result};rd.readAsDataURL(file)}
 function compactImages(){
@@ -387,7 +429,7 @@ function compactImages(){
 /* ---- Registro rápido: abrir directo en Nueva salida (para el toque trasero) ---- */
 function toggleQuick(v){S.ui=S.ui||{};S.ui.quickSalida=!!v;save();draw();msg(v?"Listo: al abrir la app verás Nueva salida":"Registro rápido desactivado")}
 function quickCard(){var on=!!(S.ui&&S.ui.quickSalida);return '<div class="card"><h2>⚡ Registro rápido de salidas</h2><label style="display:flex;align-items:center;gap:10px;padding:4px 0"><input type="checkbox" style="width:22px;height:22px" '+(on?'checked ':'')+'onchange="toggleQuick(this.checked)"><span>Al abrir la app, mostrar Nueva salida</span></label><div class="tag">Úsalo con un atajo del iPhone y el toque trasero: al abrir la app aparece directo el formulario de salida. Para entrar normal, toca Cerrar o desactívalo aquí.</div></div>'}
-function quickStart(){var h=location.hash;if(h==="#salida"||(S.ui&&S.ui.quickSalida)){V.tab="ini";openSh("s")}else if(h==="#presupuesto"){V.tab="ini";openSh("p")}}
+function quickStart(){var h=location.hash;if(h==="#salida"||(S.ui&&S.ui.quickSalida)){V.tab="ini";openSh("s")}}
 var _hid=0;
 document.addEventListener("visibilitychange",function(){if(document.hidden){_hid=Date.now();return}if(S.ui&&S.ui.quickSalida&&_hid&&Date.now()-_hid>3000&&!V.sheet){V.tab="ini";openSh("s")}});
 var _lastCur=curKey();
@@ -395,12 +437,12 @@ document.addEventListener("visibilitychange",function(){if(document.hidden)retur
 function sheet(){
   if(!V.sheet)return"";
   var c=S.cfg,sb=V.sheet==="s"&&V.sob,ok=sb?c.cuentas.length:(c.gastos.length&&c.cuentas.length);
-  var h='<div class="sh"><div class="row"><b>'+(V.sheet==="p"?"Nuevo gasto del presupuesto":sb?"Salida del sobrante":"Nueva salida")+'</b><button class="ghost" onclick="closeSh()">✕ Cerrar</button></div><div class="tag" style="margin:2px 0 10px">'+nom(key())+'</div>';
+  var h='<div class="sh"><div class="row"><b>'+(sb?"Salida del sobrante":"Nueva salida")+'</b><button class="ghost" onclick="closeSh()">✕ Cerrar</button></div><div class="tag" style="margin:2px 0 10px">'+nom(key())+'</div>';
   if(V.sheet==="s")h+='<div class="grid"><button class="'+(V.sob?"alt":"")+'" onclick="V.sob=false;draw()">Gasto normal</button><button class="'+(V.sob?"":"alt")+'" onclick="V.sob=true;draw()">Del sobrante</button></div>';
   if(!ok)return h+'<div class="empty">Primero crea '+(sb?'tus cuentas':'tus gastos y cuentas')+' en Ajustes.</div><button style="width:100%" onclick="closeSh();go(\'aju\')">Ir a Ajustes</button></div>';
-  if(V.sheet==="p")return h+'<div class="grid"><select id="pg" onchange="onPreG()">'+preOpts()+'</select><input id="pm" readonly placeholder="Monto" style="opacity:.85"></div><div class="grid"><select id="pp" disabled style="opacity:.85">'+op(budgetAccounts(),"","Cuenta…")+'</select><input id="pf" type="date" value="'+today()+'"></div><div class="tag" style="margin-bottom:8px">El monto y la cuenta vienen de Gastos fijos. Para cambiarlos, edítalos allí.</div><div id="pi" class="tag" style="margin-bottom:8px"></div><input id="pn" placeholder="Notas (opcional)" style="margin-bottom:8px"><button style="width:100%" onclick="addP()">Guardar gasto</button></div>';
+
   if(sb)return h+'<input id="sbn" list="gl" placeholder="Nombre del gasto" style="margin-bottom:8px"><datalist id="gl">'+c.gastos.map(function(x){return '<option value="'+esc(x.n)+'">'}).join("")+'</datalist><div class="grid"><select id="sbc">'+op(c.cats,"","Categoría…")+'</select><select id="sbt">'+op(c.tipos,"","Tipo…")+'</select></div><div class="grid"><input id="sbm" type="number" inputmode="decimal" step="0.01" placeholder="Monto"><select id="sbp" onchange="onSbp()">'+sbAcctOpts()+'</select></div><div class="grid"><input id="sbf" type="date" value="'+today()+'"><input id="sbo" placeholder="Notas (opcional)"></div><div id="sbi" class="tag" style="margin-bottom:8px"></div><button style="width:100%" onclick="addSb()">Guardar salida del sobrante</button></div>';
-  return h+'<div class="grid"><select id="sg" onchange="onSalG()">'+op(salGastos(),V.salG||"","Gasto…")+'</select><input id="sm" type="number" inputmode="decimal" step="0.01" placeholder="Monto"></div><div class="grid"><select id="sp" onchange="sinfo()">'+salAcctOpts(V.salG||"")+'</select><input id="sf" type="date" value="'+today()+'"></div><input id="sn" placeholder="Notas (opcional)" style="margin-bottom:8px"><div id="si" class="tag" style="margin-bottom:8px"></div><button style="width:100%" onclick="addS()">Guardar salida</button></div>'}
+  return h+'<div class="grid"><select id="sg" onchange="onSalG()">'+op(salGastos(),V.salG||"","Gasto…")+'</select><input id="sm" type="number" inputmode="decimal" step="0.01" placeholder="Monto"></div><div class="grid"><select id="sp" onchange="sinfo()">'+salAcctOpts(V.salG||"")+'</select><input id="sf" type="date" value="'+today()+'"></div><input id="sn" placeholder="Notas (opcional)" style="margin-bottom:8px"><label class="chk"><input id="scard" type="checkbox"> Registrar también en Tarjeta de crédito</label><div id="si" class="tag" style="margin-bottom:8px"></div><button style="width:100%" onclick="addS()">Guardar salida</button></div>'}
 function addSb(){
   var n=val("sbn"),m=parseFloat(val("sbm")),p=val("sbp");
   if(!n||!p||!(m>0)){msg("Escribe nombre, monto y cuenta.");return}
@@ -410,11 +452,6 @@ function addSb(){
   S.sal.push({id:id(),g:g?g.id:"",gn:n,c:val("sbc"),t:val("sbt"),m:m,p:p,f:fe,nt:nt,k:key(),sob:true});
   save();clr(["sbn","sbc","sbt","sbm","sbp","sbo"]);draw();msg("Salida del sobrante guardada")}
 function sbinfo(){var e=document.getElementById("sbi");if(!e)return;var p=val("sbp"),so=p?surplusAcct(p):0;if(!p&&!S.cfg.cuentas.some(function(c){return surplusAcct(c.id)>0.004})){e.innerHTML='<span class="or">No hay cuentas con sobrante. Distribúyelo primero en Presupuesto.</span>';return}e.innerHTML='Sobrante disponible en la cuenta: <b class="'+(so<0?"or":"ok")+'">'+f(so)+'</b> · solo se permiten salidas hasta ese saldo'}
-function addP(){
-  var g=val("pg");if(!g){msg("Elige el gasto que quieres agregar.");return}
-  var t=tplFor(g);if(!t||!(t.m>0)||!t.p||!by(S.cfg.cuentas,t.p)){msg("Completa el monto y la cuenta de este gasto en Gastos fijos.");return}
-  if(isCardAcct(t.p)){msg("La cuenta asignada a la tarjeta no admite gastos presupuestados. Cambia la cuenta en Gastos fijos.");return}
-  S.plan.push({id:id(),g:g,m:t.m,p:t.p,f:val("pf")||today(),nt:val("pn"),k:key()});save();V.previewG="";clr(["pg","pm","pp","pn"]);draw();msg("Gasto agregado al presupuesto")}
 function sinfo(){
   var g=val("sg"),p=val("sp"),e=document.getElementById("si");if(!e)return;var h="";
   if(!g&&!salGastos().length)h+='<span class="or">No hay gastos con saldo disponible. Agrégalos al presupuesto primero.</span><br>';
@@ -422,33 +459,20 @@ function sinfo(){
     h+='Disponible: <b class="'+(rem>0?"ok":"rd")+'">'+f(rem)+'</b> ('+(cin>0.004?'saldo anterior '+f(cin)+' + esta quincena '+f(pr):'asignado '+f(pr))+')<br>'+(use?'<span class="tag">Se descuenta primero de: '+use+'</span><br>':'')+(fx?'<b>Este gasto exige el monto exacto: '+f(rem)+'</b>':'Puedes pagar una parte; no puedes pasarte de '+f(rem))+'<br>'}
   if(p){var c=by(S.cfg.cuentas,p),a=c?ac(c):null;if(a)h+=isCardAcct(p)?'Tarjeta · crédito disponible '+f(Math.max(0,(S.tc.lim||0)-cardDebt())):'Disponible en la cuenta: <b class="'+(a.d<0?"or":"ok")+'">'+f(a.d)+'</b>'}
   e.innerHTML=h}
-function piInfo(){var e=document.getElementById("pi");if(!e)return;var g=val("pg"),k=key(),c=g?carryG(g,k):0;e.innerHTML=g&&c>0.004?'<b>Este gasto ya tiene un saldo anterior de '+f(c)+'</b> ('+carryDet(g,k)+'). Se suma al total disponible para las salidas.':''}
+function piInfo(){var e=document.getElementById("pi");if(!e)return;var g=val("pg"),k=key(),c=g?carryG(g,k):0,t=g?tplFor(g):null,free=Math.max(0,sobr(k));e.innerHTML=(g&&t?'<span>Monto fijo sugerido: '+f(t.m)+' · Disponible sin asignar: '+f(free)+'.</span>':'')+(g&&c>0.004?'<br><b>Este gasto ya tiene un saldo anterior de '+f(c)+'</b> ('+carryDet(g,k)+'). Se suma al total disponible para las salidas.':'')+(g&&t&&t.m>free+0.004?'<br><span class="or">Ajusta el monto para no superar el ingreso de esta quincena.</span>':'')}
 
 function addS(){
   var g=val("sg"),m=parseFloat(val("sm")),p=val("sp");
   if(!g||!p||!(m>0)){msg("Elige gasto y cuenta, y escribe un monto mayor que 0.");return}
+  if(isCardAcct(p)){msg("Las compras con tarjeta se registran aparte en Tarjeta de crédito.");return}
   var rem=remG(g);
   if(!(rem>0)){msg("Este gasto ya no tiene saldo disponible.");return}
   if(isFixedG(g)){if(R(m)!==rem){msg("Este gasto exige el monto exacto: "+f(rem)+".");return}}
   else if(R(m)>rem){msg("La salida supera el saldo asignado: "+f(rem)+".");return}
-  var c=by(S.cfg.cuentas,p),a=ac(c),corto=isCardAcct(p)?(m>Math.max(0,(S.tc.lim||0)-cardDebt())):(m>a.d);
-  if(isCardAcct(p)&&corto){msg("La salida supera el crédito disponible: "+f(Math.max(0,(S.tc.lim||0)-cardDebt())));return}
-  S.sal.push({id:id(),g:g,m:m,p:p,f:val("sf")||today(),nt:val("sn"),k:key()});save();V.salG="";clr(["sg","sm","sp","sn"]);draw();
-  msg(corto?"Guardada. La cuenta no tenía saldo suficiente.":isCardAcct(p)?"Compra con tarjeta registrada":"Salida guardada")}
+  var c=by(S.cfg.cuentas,p),a=c?ac(c):null;if(!a){msg("Selecciona una cuenta válida.");return}if(m>Math.max(0,a.d)+0.004){msg("La cuenta solo tiene "+f(Math.max(0,a.d))+" disponible; no se guardó la salida.");return}
+  var x={id:id(),g:g,m:R(m),p:p,f:val("sf")||today(),nt:val("sn"),k:key(),tc:!!(document.getElementById("scard")&&document.getElementById("scard").checked)};
+  S.sal.push(x);if(x.tc)syncCardMirror(x);save();V.salG="";clr(["sg","sm","sp","sn"]);draw();msg(x.tc?"Salida guardada y registrada en Tarjeta de crédito":"Salida guardada")}
 /* resumen */
-function res(){
-  var k=key(),a=S.plan.filter(function(x){return x.k===k}),extra=S.sal.filter(function(x){return x.k===k&&(x.sob||x.sb)}),sl=S.sal.filter(function(x){return x.k===k}),ing=S.ing[k]||0,g=sum(a),so=sobr(k),asg=sum(S.sob.filter(function(x){return x.k===k&&!x.g})),h=head()+'<div class="card"><h2>Resumen de la quincena</h2>'
-   +kv("Monto estipulado",f(ing))+kv("Presupuestado",f(g))+kv("Asignado del sobrante",f(asg))+kv("Queda por asignar",'<span class="'+(so<0?"or":"ok")+'">'+f(so)+'</span>')+kv("Salidas",f(sum(sl)))+'</div>';
-  function gg(y){return by(S.cfg.gastos,y.g)||{}}
-  h+='<div class="card"><h2>Por categoría · toca una para ver sus gastos</h2>';
-  var any=0;S.cfg.cats.concat([{id:"",n:"Sin categoría"}]).forEach(function(c){
-    var l=a.filter(function(y){return (gg(y).c||"")===c.id}),ex=extra.filter(function(y){return (y.c||(by(S.cfg.gastos,y.g)||{}).c||"")===c.id}),s=R(sum(l)+sum(ex));if(!l.length&&!ex.length)return;any=1;
-    h+='<div class="sub">'+hd("rc"+c.id,esc(c.n),f(s)+' · '+(g?(s/g*100).toFixed(0):0)+'% · '+(l.length+ex.length)+' gastos',true)+(V.o["rc"+c.id]?l.map(lineP).join("")+ex.map(function(x){return '<div class="item"><div class="row"><b>'+esc(x.gn||(by(S.cfg.gastos,x.g)||{}).n||"Gasto del sobrante")+'</b><span class="amt">'+f(x.m)+'</span></div><div class="tag">Del sobrante · '+fd(x.f)+' · '+nmx(S.cfg.cuentas,x.p)+'</div></div>'}).join(""):'')+'</div>'});
-  if(!any)h+='<div class="empty">Sin gastos en esta quincena.</div>';
-  h+='</div>';
-  function grupo(t,L,fn){var x='',n=0;L.forEach(function(e){var s=sum(a.filter(function(y){return fn(y,e)}));if(!s)return;n=1;x+='<div style="margin-bottom:8px"><div class="row"><span>'+esc(e.n)+'</span><b>'+f(s)+' <span class="tag">'+(g?(s/g*100).toFixed(0):0)+'%</span></b></div><div class="bar"><i style="width:'+(g?s/g*100:0)+'%"></i></div></div>'});
-    return n?'<div class="card"><h2>'+t+'</h2>'+x+'</div>':''}
-  return h+grupo("Por tipo de gasto",S.cfg.tipos,function(y,t){return gg(y).t===t.id})+grupo("Por cuenta",S.cfg.cuentas,function(y,c){return y.p===c.id})}
 /* presupuesto */
 function pmet(k){
   var a=S.plan.filter(function(x){return x.k===k}),h='';
@@ -457,18 +481,23 @@ function pmet(k){
     h+='<div class="item"><div class="row" onclick="V.met=V.met===\''+c.id+'\'?\'\':\''+c.id+'\';draw()" style="cursor:pointer"><b>'+esc(c.n)+'</b><span class="amt">'+f(sum(l))+'</span></div><div class="tag">'+l.length+' movimientos · total '+f(sum(l))+' '+(o?'▾':'▸')+'</div>'+(o?(l.length?l.map(lineP).join(""):'<div class="empty">Sin gastos con esta cuenta.</div>'):'')+'</div>'});
   return h}
 function copiarQ(){
-  var k=key(),a=S.plan.filter(function(x){return x.k===k});if(!a.length){msg("No hay gastos que copiar.");return}
+  var k=key(),a=S.plan.filter(function(x){return x.k===k&&!isCardAcct(x.p)});if(!a.length){msg("No hay gastos de presupuesto que copiar.");return}
   var m=V.mes,q=2;if(V.q==2){var b=m.split("-"),y=+b[0],n=+b[1]+1;if(n>12){n=1;y++}m=y+"-"+("0"+n).slice(-2);q=1}
   var d=m+(q==1?"-01":"-16"),nk=m+"-"+q;
-  a.forEach(function(x){S.plan.push({id:id(),g:x.g,m:x.m,p:x.p,f:d,nt:x.nt,k:nk})});
-  if(!S.ing[nk])S.ing[nk]=S.ing[k]||0;save();V.mes=m;V.q=q;draw();msg("Copiados "+a.length+" gastos a la siguiente quincena")}
+  var l=a.filter(function(x){return !S.plan.some(function(y){return y.g===x.g&&y.k===nk})}),free=sobr(nk),total=sum(l);
+  if(!l.length){msg("Todos esos gastos ya estaban en la siguiente quincena.");return}
+  if(!Object.prototype.hasOwnProperty.call(S.ing,nk)){msg("Anota primero el ingreso real de la siguiente quincena; no se copiará un salario anterior automáticamente.");return}
+  if(total>Math.max(0,free)+0.004){msg("Los gastos suman "+f(total)+" y solo quedan "+f(Math.max(0,free))+" sin asignar en la siguiente quincena.");return}
+  l.forEach(function(x){S.plan.push({id:id(),g:x.g,m:x.m,p:x.p,f:d,nt:x.nt,k:nk})});
+  save();V.mes=m;V.q=q;draw();msg("Copiados "+l.length+" gastos a "+nom(nk))}
 function cuadrar(){var k=key(),need=-sobr(k);if(!(need>0.004)){msg("El sobrante ya está cuadrado.");return}
-  var L=S.cfg.cuentas.map(function(c){return {c:c,s:R(surplusAcct(c.id)-acumSur(c.id))}}).filter(function(x){return x.s>0.004}).sort(function(a,b){return b.s-a.s}),moved=0;
+  var L=budgetAccounts().map(function(c){return {c:c,s:R(surplusAcct(c.id)-acumSur(c.id))}}).filter(function(x){return x.s>0.004}).sort(function(a,b){return b.s-a.s}),moved=0;
   L.forEach(function(x){if(need<=0.004)return;var m=Math.min(need,x.s);S.transfers.push({id:id(),k:k,from:x.c.id,to:"",m:R(m),f:today()});need=R(need-m);moved=R(moved+m)});
   save();draw();msg(moved>0?(need>0.004?"Devueltos "+f(moved)+". Aún faltan "+f(need)+": revisa el monto estipulado.":"Sobrante cuadrado: devueltos "+f(moved)+" a su origen"):"Ninguna cuenta tiene sobrante para devolver.")}
 function addAs(){
   var m=parseFloat(val("sam")),src=val("sas"),dst=val("sap"),so=sobr(key());
   if(!dst||!(m>0)){msg("Elige el destino y escribe un monto mayor que 0.");return}
+  if((src&&isCardAcct(src))||(dst!=="pool"&&isCardAcct(dst))){msg("La tarjeta no participa en la distribución del presupuesto.");return}
   if(dst==="pool"){
     if(!src){msg("Elige arriba la cuenta de la que quieres devolver el dinero.");return}
     var d0=surplusAcct(src);if(m>d0){msg("Esa cuenta solo tiene "+f(Math.max(0,d0))+" de sobrante para devolver.");return}
@@ -479,14 +508,15 @@ function addAs(){
 function fillAs(){var e=document.getElementById("sam");if(e)e.value=Math.max(0,val("sas")?surplusAcct(val("sas")):sobr(key()))}
 function pre(){
   var k=key(),a=S.plan.filter(function(x){return x.k===k}),ing=S.ing[k]||0,g=sum(a),so=sobr(k),sb=S.sob.filter(function(x){return x.k===k}),h=head();
-  h+='<div class="card"><h2>Monto estipulado de la quincena</h2><div class="kv"><span>Monto estipulado</span><input class="num" type="number" inputmode="decimal" step="0.01" value="'+ing+'" onchange="S.ing[key()]=+this.value||0;save();draw()"></div>'+kv("Presupuestado",f(g))+kv("Queda por asignar (sobrante)",'<span class="'+(so<0?"or":"ok")+'">'+f(so)+'</span>')+(so<-0.004?'<div class="tag or" style="margin-top:6px">El sobrante quedó en negativo: no cuadra con lo repartido.</div><button class="alt" style="width:100%;margin-top:6px" onclick="cuadrar()">Cuadrar: devolver desde las cuentas a su origen</button>':'');
+  h+='<div class="card"><h2>Monto estipulado de la quincena</h2><div class="tag">Anota el ingreso real de esta quincena; puede variar en cada periodo.</div><div class="kv"><span>Ingreso</span><input class="num" type="number" inputmode="decimal" min="0" step="0.01" value="'+ing+'" onchange="setIncome(this.value)"></div>'+kv("Presupuestado",f(g))+kv("Queda por asignar (sobrante)",'<span class="'+(so<0?"or":"ok")+'">'+f(so)+'</span>')+(so<-0.004?'<div class="tag or" style="margin-top:6px">El sobrante quedó en negativo: no cuadra con lo repartido.</div><button class="alt" style="width:100%;margin-top:6px" onclick="cuadrar()">Cuadrar: devolver desde las cuentas a su origen</button>':'');
   if(sb.length){var mp={};sb.forEach(function(x){var n=nmx(S.cfg.cuentas,x.p);mp[n]=(mp[n]||0)+x.m});h+='<div class="tag" style="margin-top:6px">'+(so===0?'✓ Sobrante asignado por completo. ':'')+'Destino del sobrante: '+Object.keys(mp).map(function(n){return n+' '+f(mp[n])}).join(' · ')+'</div>'}
-  h+='</div><div class="card">'+hd("as","Distribuir y transferir sobrante","Sin distribuir: "+f(so));
-  if(isO("as")){h+=S.cfg.cuentas.length?'<div class="tag" style="margin-bottom:8px">Deja el origen vacío para distribuir el sobrante de esta quincena. Elige una cuenta de origen para mover sobrante ya distribuido a otra cuenta, o para devolverlo a su origen con «Devolver al sobrante».</div><div class="grid"><input id="sam" type="number" inputmode="decimal" step="0.01" placeholder="Monto"><select id="sas" onchange="fillAs()"><option value="">Origen: sin distribuir</option>'+op(S.cfg.cuentas.filter(function(c){return surplusAcct(c.id)>0.004}),"")+'</select></div><div class="grid"><select id="sap">'+op(S.cfg.cuentas,"","Cuenta de destino…")+'<option value="pool">↩ Devolver al sobrante sin distribuir</option></select><button class="alt" onclick="fillAs()">Usar saldo disponible</button></div><button style="width:100%" onclick="addAs()">Distribuir / transferir</button><div class="sub"><b>Sobrante disponible por cuenta</b>' + S.cfg.cuentas.map(function(c){return '<div class="kv"><span>'+esc(c.n)+'</span><b>'+f(surplusAcct(c.id))+'</b></div>'}).join('') + '</div>':'<div class="empty">Agrega tus cuentas.</div>';
+  h+='</div>'+budgetDiagnostics(k)+'<div class="card">'+hd("as","Distribuir y transferir sobrante","Sin distribuir: "+f(so));
+  if(isO("as")){h+=budgetAccounts().length?'<div class="tag" style="margin-bottom:8px">Deja el origen vacío para distribuir el sobrante de esta quincena. Elige una cuenta de origen para mover sobrante ya distribuido a otra cuenta, o para devolverlo a su origen con «Devolver al sobrante».</div><div class="grid"><input id="sam" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Monto"><select id="sas" onchange="fillAs()"><option value="">Origen: sin distribuir</option>'+op(budgetAccounts().filter(function(c){return surplusAcct(c.id)>0.004}),"")+'</select></div><div class="grid"><select id="sap">'+op(budgetAccounts(),"","Cuenta de destino…")+'<option value="pool">↩ Devolver al sobrante sin distribuir</option></select><button class="alt" onclick="fillAs()">Usar saldo disponible</button></div><button style="width:100%" onclick="addAs()">Distribuir / transferir</button><div class="sub"><b>Sobrante disponible por cuenta</b>' + budgetAccounts().map(function(c){return '<div class="kv"><span>'+esc(c.n)+'</span><b>'+f(surplusAcct(c.id))+'</b></div>'}).join('') + '</div>':'<div class="empty">Agrega tus cuentas de presupuesto.</div>';
     h+=S.transfers.filter(function(x){return x.k===k}).slice().reverse().map(function(x){return '<div class="item"><div class="row" onclick="ted(\'tr:'+x.id+'\')" style="cursor:pointer"><span class="tag">'+fd(x.f)+' · '+(x.from?nmx(S.cfg.cuentas,x.from):"Sobrante")+' → '+(x.to?nmx(S.cfg.cuentas,x.to):"Sobrante sin distribuir")+'</span><b class="amt">'+f(x.m)+'</b></div>'+(V.ed==="tr:"+x.id?form("transfers",x,[["m","Monto","n"],["f","Fecha","d"]]):'')+'</div>'}).join("");
-    h+=sb.filter(function(x){return !x.g}).map(function(x){return '<div class="item"><div class="row" onclick="ted(\'sb:'+x.id+'\')" style="cursor:pointer"><span class="tag">'+fd(x.f)+' · '+nmx(S.cfg.cuentas,x.p)+'</span><b class="amt">'+f(x.m)+'</b></div>'+(V.ed==="sb:"+x.id?form("sob",x,[["m","Monto","n"],["p","Cuenta","s",S.cfg.cuentas],["f","Fecha","d"],["nt","Notas","t"]]):'')+'</div>'}).join("")}
+    h+=sb.filter(function(x){return !x.g}).map(function(x){return '<div class="item"><div class="row" onclick="ted(\'sb:'+x.id+'\')" style="cursor:pointer"><span class="tag">'+fd(x.f)+' · '+nmx(S.cfg.cuentas,x.p)+'</span><b class="amt">'+f(x.m)+'</b></div>'+(V.ed==="sb:"+x.id?form("sob",x,[["m","Monto","n"],["p","Cuenta","s",budgetAccounts()],["f","Fecha","d"],["nt","Notas","t"]]):'')+'</div>'}).join("")}
   h+='</div><div class="card">'+hd("met","Consulta por cuenta","Movimientos y total de cada cuenta")+(isO("met")?pmet(k):'')+'</div>';
-  h+='<div class="card">'+hd("gp","Gastos presupuestados",a.length+" gastos · "+f(g))+(isO("gp")?(a.length?a.map(lineP).join(""):'<div class="empty">Sin gastos en esta quincena. Usa ＋ Presupuesto.</div>')+(a.length?'<button class="ghost" style="width:100%;margin-top:8px;border:1px solid var(--line)" onclick="copiarQ()">Copiar esta quincena a la siguiente</button>':''):'')+'</div>';
+
+  h+='<div class="card"><button class="ghost" style="width:100%;border:1px solid var(--line)" onclick="deleteQuincena()">Eliminar esta quincena</button></div>';
   return h}
 /* salidas */
 function sal(){
@@ -495,32 +525,42 @@ function sal(){
   return h+'</div>'}
 /* cuentas */
 function cue(){
-  var L=S.cfg.cuentas,tot=R(L.reduce(function(t,c){return t+(isCardAcct(c.id)?0:ac(c).d)},0)),h='<div class="card">'+hd("cu","Ingresos y gastados por cuenta","Disponible total "+f(tot));
-  if(isO("cu")){h+='<div class="tag" style="margin-bottom:6px">Cada quincena empieza vacía. Saldo anterior = lo que quedó de quincenas anteriores; ingresos = gastos del presupuesto + sobrante asignado + incrementos a cuenta; gastados = salidas de esta quincena.</div>';
+  var L=S.cfg.cuentas,tot=R(L.reduce(function(t,c){return t+ac(c).d},0)),h='<div class="card">'+hd("cu","Cuentas",'Disponible total <b>'+f(tot)+'</b>');
+  if(isO("cu")){
     if(!L.length)h+='<div class="empty">Agrega tus cuentas en Ajustes.</div>';
-    L.forEach(function(c){var a=ac(c),b=a.b,card=isCardAcct(c.id);
-      h+="<div class=\"sub\">"+hd("cu"+c.id,card?"💳 "+esc(c.n):esc(c.n),card?'<span class="card-summary">Disponible '+f(Math.max(0,(S.tc.lim||0)-cardDebt()))+' · salidas '+f(cardSpent())+' · pagos '+f(cardPaid())+'</span>':'Disponible <span class="'+(b.d<0?"or":"ok")+'">'+f(b.d)+'</span>',true)+(V.o["cu"+c.id]?(card?kv("Crédito disponible",f(Math.max(0,(S.tc.lim||0)-cardDebt())))+kv("Salidas con tarjeta",'<span class="rd">'+f(cardSpent())+'</span>')+kv("Pagos registrados",f(cardPaid())):kv("Saldo anterior",f(b.p))+kv("Ingresos (presupuesto y sobrante)",f(b.a))+kv("Incrementos a cuenta",f(b.b))+kv("Gastados (salidas)",f(b.g))+kv("Disponible",f(b.d))):'')+'</div>'})}
+    L.forEach(function(c){h+=rowC(c)});
+  }
   h+='</div><div class="card">'+hd("ac","Incremento a cuenta",S.acum.length+" registros · "+f(sum(S.acum)));
   if(isO("ac")){
     h+='<div class="tag" style="margin-bottom:8px">Dinero que ingresas directo a una cuenta. Queda disponible como sobrante para usarlo en ＋ Salida → Del sobrante. Anota de dónde salió.</div>';
-    if(L.length)h+='<input id="an" placeholder="Concepto (ej. Préstamo, Regalo, Ahorro)" style="margin-bottom:8px"><div class="grid"><input id="am" type="number" inputmode="decimal" step="0.01" placeholder="Monto"><select id="ap">'+op(L,"","Cuenta…")+'</select></div><input id="af" type="date" value="'+today()+'" style="margin-bottom:8px"><input id="ao" placeholder="¿De dónde salió este dinero? (obligatorio)" style="margin-bottom:8px"><button style="width:100%;margin-bottom:6px" onclick="addA()">Agregar incremento</button>';
-    h+=S.acum.length?S.acum.slice().reverse().map(function(x){return '<div class="item"><div class="row" onclick="ted(\'ac:'+x.id+'\')" style="cursor:pointer"><b>'+esc(x.n)+'</b><span class="amt">'+f(x.m)+'</span></div><div class="tag">'+fd(x.f)+' · '+nmx(L,x.p)+'</div><div class="tag">Origen: '+(x.o?esc(x.o):'—')+'</div>'+(V.ed==="ac:"+x.id?form("acum",x,[["n","Concepto","t"],["m","Monto","n"],["p","Cuenta","s",L],["f","Fecha","d"],["o","Origen / justificación","t"]]):'')+'</div>'}).join(""):'<div class="empty">Aún no hay incrementos registrados.</div>'}
+    if(budgetAccounts().length)h+='<input id="an" placeholder="Concepto (ej. Préstamo, Regalo, Ahorro)" style="margin-bottom:8px"><div class="grid"><input id="am" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Monto"><select id="ap">'+op(budgetAccounts(),"","Cuenta…")+'</select></div><input id="af" type="date" value="'+today()+'" style="margin-bottom:8px"><input id="ao" placeholder="¿De dónde salió este dinero? (obligatorio)" style="margin-bottom:8px"><button style="width:100%;margin-bottom:6px" onclick="addA()">Agregar incremento</button>';
+    h+=S.acum.length?S.acum.slice().reverse().map(function(x){return '<div class="item"><div class="row" onclick="ted(\'ac:'+x.id+'\')" style="cursor:pointer"><b>'+esc(x.n)+'</b><span class="amt">'+f(x.m)+'</span></div><div class="tag">'+fd(x.f)+' · '+nmx(L,x.p)+'</div><div class="tag">Origen: '+(x.o?esc(x.o):'—')+'</div>'+(V.ed==="ac:"+x.id?form("acum",x,[["n","Concepto","t"],["m","Monto","n"],["p","Cuenta","s",budgetAccounts()],["f","Fecha","d"],["o","Origen / justificación","t"]]):'')+'</div>'}).join(""):'<div class="empty">Aún no hay incrementos registrados.</div>'}
   return h+'</div>'+tarjeta()}
-function addA(){var m=parseFloat(val("am")),p=val("ap");if(!val("an")||!p||!(m>0)){msg("Escribe el concepto, un monto mayor que 0 y la cuenta.");return}if(!val("ao")){msg("Anota de dónde salió este dinero.");return}S.acum.push({id:id(),n:val("an"),m:m,p:p,f:val("af")||today(),o:val("ao")});save();clr(["an","am","ap","ao"]);draw();msg("Incremento guardado: ya está disponible como sobrante en esa cuenta")}
+function addA(){var m=parseFloat(val("am")),p=val("ap");if(!val("an")||!p||!(m>0)||isCardAcct(p)){msg("Escribe concepto, monto y una cuenta de presupuesto válida.");return}if(!val("ao")){msg("Anota de dónde salió este dinero.");return}S.acum.push({id:id(),n:val("an"),m:R(m),p:p,f:val("af")||today(),o:val("ao")});save();clr(["an","am","ap","ao"]);draw();msg("Incremento guardado con su origen")}
 /* tarjeta de crédito */
-function setCardAccount(i){S.cfg.cuentas.forEach(function(c){c.r=false});S.tc.cta=i||"";S.alwaysSal=S.alwaysSal||[];if(i&&S.alwaysSal.indexOf(i)<0)S.alwaysSal.push(i);save();draw();msg(i?"Cuenta asignada a la tarjeta":"Cuenta de tarjeta desasignada")}
+function setCardDay(k,v){var n=v===""?0:Number(v);if(n!==0&&(!Number.isInteger(n)||n<1||n>31)){msg("El día debe estar entre 1 y 31.");draw();return}S.tc[k]=n;save();draw()}
+function cardCycleView(end){
+  var spent=cardSpentCycle(end),paid=cardPaidCycle(end),pending=cardPendingCycle(end),due=cardDueDate(end),status=spent<=0.004?"Sin compras":pending<=0.004?"Pagado":due&&today()>due?"Vencido":due?"Pendiente":"Configura el día de pago",h='<div class="sub"><b>'+cardCycleLabel(end)+'</b><div class="tag">Corte '+fd(end)+' · Pago '+(due?fd(due):"sin configurar")+' · '+status+'</div>'+kv("Compras del corte",f(spent))+kv("Pagos de este corte",f(paid))+kv("Pendiente",f(pending));
+  var mov=(S.tcm||[]).filter(function(x){return cardMovementCycle(x)===end}).slice().sort(function(a,b){return (b.f||"").localeCompare(a.f||"")});
+  h+=mov.length?'<h3>Compras</h3>'+mov.map(function(x){return '<div class="item"><div class="row" '+(x.sourceSalId?'':'onclick="ted(\'tcm:'+x.id+'\')" style="cursor:pointer"')+'><span>'+esc(x.n||"Compra")+' · '+fd(x.f)+(x.p?' · '+nmx(S.cfg.cuentas,x.p):'')+'</span><b class="amt">'+f(x.m)+'</b></div>'+(x.nt?'<div class="tag">'+esc(x.nt)+'</div>':'')+(V.ed==="tcm:"+x.id&&!x.sourceSalId?form("tcm",x,[["n","Compra","t"],["m","Monto","n"],["f","Fecha","d"],["nt","Notas","t"]]):'')+'</div>'}).join(""):'<div class="tag">Sin compras en este corte.</div>';
+  var pays=(S.tcp||[]).filter(function(x){return cardPaymentCycleOf(x)===end}).slice().sort(function(a,b){return (b.f||"").localeCompare(a.f||"")});
+  h+=pays.length?'<h3>Pagos registrados</h3>'+pays.map(function(x){return '<div class="item"><div class="row" onclick="ted(\'tp:'+x.id+'\')" style="cursor:pointer"><span>'+fd(x.f)+(x.nt?' · '+esc(x.nt):'')+'</span><b class="amt">'+f(x.m)+'</b></div>'+(V.ed==="tp:"+x.id?form("tcp",x,[["m","Monto","n"],["f","Fecha","d"],["nt","Notas","t"]]):'')+'</div>'}).join(""):"";
+  return h+'</div>'
+}
+function cardPayCycleChanged(){var c=val("tpc");V.tpayCycle=c;var m=document.getElementById("tpm"),d=document.getElementById("tpf");if(m)m.value=c?cardPendingCycle(c):"";if(d)d.value=(c&&cardDueDate(c))||today()}
 function tarjeta(){
-  var t=S.tc,st=tcs(),vc=vcs(),h='<div class="card">'+hd("tj","💳 Tarjeta de crédito",t.cta?'Pendiente <b>'+f(cardDebt())+'</b> · disponible '+f(Math.max(0,(t.lim||0)-cardDebt())):"Selecciona la cuenta donde se asignará el límite");
+  var t=S.tc,vc=vcs(),cycles=cardCycles(),cur=V.tpayCycle&&cycles.indexOf(V.tpayCycle)>=0?V.tpayCycle:(cycles[0]||""),h='<div class="card">'+hd("tj","💳 Tarjeta de crédito",'Pendiente <b>'+f(cardDebt())+'</b> · disponible '+f(Math.max(0,(t.lim||0)-cardDebt())));
   if(!isO("tj"))return h+'</div>';
-  h+='<div class="sub"><label class="lb">Cuenta asignada a la tarjeta de crédito</label><select onchange="setCardAccount(this.value)"><option value="">Seleccionar cuenta…</option>'+op(S.cfg.cuentas,t.cta||"")+'</select><div class="kv"><span>Límite de la tarjeta</span><input class="num" type="number" inputmode="decimal" step="0.01" value="'+t.lim+'" onchange="S.tc.lim=+this.value||0;save();draw()"></div></div>';
-  if(st){h+=kv("Total de salidas con tarjeta",f(st.spent===undefined?st.cons:st.spent))+kv("Total de pagos registrados",f(st.paid===undefined?sum(S.tcp):st.paid))+kv("Saldo pendiente de pago",f(st.card?cardDebt():st.cons))+kv("Crédito disponible",f(st.card?Math.max(0,(t.lim||0)-cardDebt()):Math.max(0,(t.lim||0)-st.cons-vc.r)));
-    }
+  h+='<div class="sub"><div class="kv"><span>Límite de la tarjeta</span><input class="num" type="number" inputmode="decimal" step="0.01" min="0" value="'+t.lim+'" onchange="S.tc.lim=Math.max(0,+this.value||0);save();draw()"></div><div class="grid"><label class="lb">Día de corte<input type="number" inputmode="numeric" min="1" max="31" step="1" value="'+(t.cutDay||"")+'" onchange="setCardDay(\'cutDay\',this.value)"></label><label class="lb">Día de pago<input type="number" inputmode="numeric" min="1" max="31" step="1" value="'+(t.payDay||"")+'" onchange="setCardDay(\'payDay\',this.value)"></label></div><div class="tag">Indica los días del mes. Las compras se agrupan automáticamente desde el día siguiente al corte anterior hasta cada nuevo corte.</div></div>';
+  h+=kv("Compras registradas",f(cardSpent()))+kv("Pagos registrados",f(cardPaid()))+kv("Pendiente total",f(cardDebt()))+kv("Crédito disponible",f(Math.max(0,(t.lim||0)-cardDebt())));
+  h+='<div class="tag">Aquí aparecen los gastos marcados desde Salidas como compras con tarjeta.</div>';
+  h+='<div class="sub"><h2>Cortes mensuales</h2>'+(t.cutDay?cycles.map(cardCycleView).join(""):'<div class="empty">Configura el día de corte para ver los totales por ciclo.</div>')+'</div>';
+  h+='<div class="sub"><h2>Registrar pago de un corte</h2>';
+  if(t.cutDay&&t.payDay&&cycles.length)h+='<div class="grid"><select id="tpc" onchange="cardPayCycleChanged()">'+cycles.map(function(c){return '<option value="'+c+'"'+(c===cur?' selected':'')+'>'+cardCycleLabel(c)+' · pago '+fd(cardDueDate(c))+'</option>'}).join("")+'</select><input id="tpm" type="number" inputmode="decimal" step="0.01" min="0.01" value="'+(cur?cardPendingCycle(cur):"")+'" placeholder="Monto pagado"></div><div class="grid"><input id="tpf" type="date" value="'+(cur&&cardDueDate(cur)?cardDueDate(cur):today())+'"><input id="tpn" placeholder="Notas (opcional)"></div><div class="grid"><button class="alt" onclick="fillPay()">Usar pendiente del corte</button><button onclick="addTp()">Registrar pago</button></div>'
+  else h+='<div class="tag">Para registrar un pago por corte, configura los días de corte y pago.</div>';
+  h+='</div>';
   if(vc.r)h+=kv("Visacuotas restantes",f(vc.r))+kv("Cuotas del mes",f(vc.m));
-  if(t.lim&&!t.cta)h+=kv("Disponible en la tarjeta",f(R(t.lim-(st?st.cons:0)-vc.r)));
-  h+='<div class="sub">'+hd("tp","Cortes y pagos",S.tcp.length+" · "+f(sum(S.tcp)),true);
-  if(V.o.tp){h+='<div class="tag">Los pagos registrados reducen el saldo pendiente de las salidas de la tarjeta.</div><div class="grid"><input id="tpm" type="number" inputmode="decimal" step="0.01" placeholder="Monto pagado"><input id="tpf" type="date" value="'+today()+'"></div><input id="tpn" placeholder="Notas (opcional)" style="margin-bottom:8px"><div class="grid"><button class="alt" onclick="fillPay()">Usar todo el consumo</button><button onclick="addTp()">Registrar pago</button></div>'
-    +S.tcp.slice().reverse().map(function(x){return '<div class="item"><div class="row" onclick="ted(\'tp:'+x.id+'\')" style="cursor:pointer"><span>'+fd(x.f)+(x.nt?' · '+esc(x.nt):'')+'</span><b class="amt">'+f(x.m)+'</b></div>'+(V.ed==="tp:"+x.id?form("tcp",x,[["m","Monto","n"],["f","Fecha","d"],["nt","Notas","t"]]):'')+'</div>'}).join("")}
-  h+='</div><div class="sub">'+hd("vcs","Visacuotas",S.vc.length+" · restan "+f(vc.r),true);
+  h+='<div class="sub">'+hd("vcs","Visacuotas",S.vc.length+" · restan "+f(vc.r),true);
   if(V.o.vcs){h+='<div class="grid"><input id="vn" placeholder="Compra"><input id="vm" type="number" inputmode="decimal" step="0.01" placeholder="Monto total"></div><div class="grid"><input id="vq" type="number" inputmode="numeric" placeholder="N.º de cuotas"><input id="vf" type="date" value="'+today()+'"></div><button style="width:100%;margin-bottom:6px" onclick="addVc()">Agregar visacuota</button>'
     +(S.vc.length?S.vc.map(function(x){var q=x.c>0?x.m/x.c:0;return '<div class="item"><div class="row" onclick="ted(\'vc:'+x.id+'\')" style="cursor:pointer"><b>'+esc(x.n)+(x.pg>=x.c?' ✓':'')+'</b><span class="amt">'+f(q)+' /mes</span></div><div class="tag">'+x.pg+' de '+x.c+' cuotas pagadas · restan '+f(R((x.c-x.pg)*q))+'</div>'+(x.pg<x.c?'<button class="ghost" onclick="vcPay(\''+x.id+'\')">Pagar una cuota</button>':'')+(V.ed==="vc:"+x.id?form("vc",x,[["n","Compra","t"],["m","Monto total","n"],["c","N.º de cuotas","n"],["pg","Cuotas pagadas","n"],["f","Fecha","d"]]):'')+'</div>'}).join(""):'<div class="empty">Sin visacuotas.</div>')}
   return h+'</div></div>'}
@@ -563,8 +603,8 @@ function icCard(){
    +'<h2>Color de cada icono</h2><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px">'+IC.map(function(t){return '<label class="cp"><input type="color" value="'+ucol(t[0])+'" onchange="setCol(\''+t[0]+'\',this.value)">'+t[2]+'</label>'}).join("")+'</div>'
    +'<label class="cp" style="margin-bottom:8px">Un mismo color para todos<input type="color" value="#2457D6" onchange="allCol(this.value)"></label><button class="ghost" style="width:100%;border:1px solid var(--line)" onclick="resetCol()">Restablecer colores</button>';
   return h+'</div>'}
-function fillPay(){var e=document.getElementById("tpm"),s=tcs();if(e&&s)e.value=Math.max(0,s.cons)}
-function addTp(){var m=parseFloat(val("tpm")),s=tcs();if(!(m>0)){msg("Escribe un monto mayor que 0.");return}S.tcp.push({id:id(),f:val("tpf")||today(),m:m,nt:val("tpn")});save();clr(["tpm","tpn"]);draw();msg(s&&m>s.cons?"Pago registrado, mayor que el consumo.":"Pago registrado")}
+function fillPay(){var e=document.getElementById("tpm"),c=val("tpc")||V.tpayCycle;if(e&&c)e.value=cardPendingCycle(c)}
+function addTp(){var m=Number(val("tpm")),c=val("tpc")||V.tpayCycle,f0=val("tpf")||today();if(!cardCutDay()||!cardPayDay()){msg("Configura los días de corte y pago.");return}if(!c){msg("Elige el corte que estás pagando.");return}var pending=cardPendingCycle(c);if(!(m>0)){msg("Escribe un monto mayor que 0.");return}if(m>pending+0.004){msg("El pago supera el pendiente de ese corte: "+f(pending)+".");return}S.tcp.push({id:id(),cycleEnd:c,f:f0,m:R(m),nt:val("tpn")});save();V.tpayCycle=c;clr(["tpm","tpn"]);draw();msg("Pago registrado para el corte seleccionado")}
 function addVc(){var m=parseFloat(val("vm")),c=parseInt(val("vq"));if(!val("vn")||!(m>0)||!(c>0)){msg("Escribe compra, monto y número de cuotas.");return}S.vc.push({id:id(),n:val("vn"),m:m,c:c,pg:0,f:val("vf")||today()});save();clr(["vn","vm","vq"]);draw();msg("Visacuota agregada")}
 function vcPay(i){var x=by(S.vc,i);if(x&&x.pg<x.c){x.pg++;save();draw()}}
 /* deudas */
@@ -596,7 +636,7 @@ function addFijo(){
   var n=val("fgn"),c=val("fgc"),t=val("fgt"),m=parseFloat(val("fgm")),p=val("fgp");
   if(!n||!c||!t||!p||!(m>0)){msg("Escribe el nombre, elige categoría, tipo y cuenta, y un monto mayor que 0.");return}
   if(S.cfg.gastos.some(function(x){return x.n.toLowerCase()===n.toLowerCase()})){msg("Ya existe un gasto con ese nombre.");return}
-  var g={id:id(),n:n,c:c,t:t};S.cfg.gastos.push(g);S.pl.push({id:id(),tp:tpOf(t),g:g.id,m:m,p:p});
+  var g={id:id(),n:n,c:c,t:t};S.cfg.gastos.push(g);S.pl.push({id:id(),tp:tpOf(t),g:g.id,m:m,p:p});S.plan.push({id:id(),g:g.id,m:R(m),p:p,f:today(),nt:"",k:key()});S.plan.push({id:id(),g:g.id,m:R(m),p:p,f:today(),nt:"",k:key()});
   save();clr(["fgn","fgc","fgt","fgm","fgp"]);draw();msg("Gasto agregado")}
 function upG(gid,p,v){var g=by(S.cfg.gastos,gid);if(!g)return;
   if(p==="n"){v=v.trim();if(!v)return;if(S.cfg.gastos.some(function(o){return o.id!==gid&&o.n.toLowerCase()===v.toLowerCase()})){msg("Ya existe un gasto con ese nombre.");draw();return}}
@@ -608,12 +648,12 @@ function oc(fn,a,v){return ' onchange="'+fn+"('"+a.join("','")+"',this.value"+(v
 function fijoForm(x){var g=by(S.cfg.gastos,x.g)||{};
   return '<div class="ef"><label>Nombre</label><input value="'+esc(g.n)+'"'+oc("upG",[g.id,"n"])+'><label>Categoría</label><select'+oc("upG",[g.id,"c"])+'>'+op(S.cfg.cats,g.c,"—")+'</select><label>Tipo</label><select'+oc("upG",[g.id,"t"])+'>'+op(S.cfg.tipos,g.t,"—")+'</select><label>Monto</label><input type="number" inputmode="decimal" step="0.01" value="'+x.m+'"'+oc("up",["pl",x.id,"m"],1)+'><label>Cuenta</label><select'+oc("up",["pl",x.id,"p"])+'>'+op(budgetAccounts(),x.p,"—")+'</select><label>Exigir monto exacto en la salida (si no, se puede pagar en partes)</label><select'+oc("upG",[g.id,"ex"])+'>'+op([{id:"1",n:"Sí, debe ser el monto exacto"}],g.ex||"","—")+'</select><button class="ghost" onclick="delFijo(\''+x.id+'\')">Eliminar gasto</button></div>'}
 function grp(tp,t){
-  var L=S.pl.filter(function(x){return x.tp===tp}),tot=sum(L),sa=S.ps[tp],h='<div class="card">'+hd("g"+tp,t,L.length+" gastos · total "+f(tot)+" · saldo "+f(R(sa-tot)));
-  if(isO("g"+tp)){h+='<div class="kv"><span>Salario</span><input class="num" type="number" inputmode="decimal" step="0.01" value="'+sa+'" onchange="S.ps[\''+tp+'\']=+this.value||0;save();draw()"></div>'
+  var L=S.pl.filter(function(x){return x.tp===tp}),tot=sum(L),h='<div class="card">'+hd("g"+tp,t,L.length+" gastos · total "+f(tot));
+  if(isO("g"+tp)){h+='<div class="tag">Estos son montos de referencia de tus gastos. El ingreso real puede cambiar: regístralo para cada quincena en Presupuesto.</div><button class="alt" style="width:100%;margin:6px 0" onclick="go(\'pre\')">Registrar ingreso de esta quincena</button>'
     +(L.length?L.map(function(x){var g=by(S.cfg.gastos,x.g)||{};return '<div class="item"><div class="row" onclick="ted(\'pl:'+x.id+'\')" style="cursor:pointer"><b>'+esc(g.n||"(eliminado)")+'</b><span class="amt">'+f(x.m)+'</span></div><div class="tag">'+(x.p?nmx(S.cfg.cuentas,x.p):'<span class="or">falta cuenta</span>')+' · '+nmx(S.cfg.cats,g.c)+' · '+nmx(S.cfg.tipos,g.t)+(g.ex==="1"?' · monto exacto':'')+'</div>'+(V.ed==="pl:"+x.id?fijoForm(x):'')+'</div>'}).join(""):'<div class="empty">Sin gastos en esta lista.</div>')
     +(L.length?'<button class="ghost" style="width:100%;margin-top:8px;border:1px solid var(--line)" onclick="loadPl(\''+tp+'\')">Cargar a la quincena actual</button>':'')}
   return h+'</div>'}
-function loadPl(tp){var k=key(),l=S.pl.filter(function(x){return x.tp===tp&&x.m>0&&x.p&&!S.plan.some(function(y){return y.g===x.g&&y.k===k})});l.forEach(function(x){S.plan.push({id:id(),g:x.g,m:x.m,p:x.p,f:today(),nt:"",k:k})});save();draw();msg(l.length?"Cargados "+l.length+" gastos a "+nom(k):"Todos esos gastos ya estaban en esta quincena.")}
+function loadPl(tp){var k=key(),l=S.pl.filter(function(x){return x.tp===tp&&x.m>0&&x.p&&!isCardAcct(x.p)&&!S.plan.some(function(y){return y.g===x.g&&y.k===k})});if(!l.length){msg("Todos esos gastos ya estaban en esta quincena o no tienen monto y cuenta.");return}var total=sum(l),free=sobr(k);if(total>Math.max(0,free)+0.004){msg("Cargaría "+f(total)+" y solo quedan "+f(Math.max(0,free))+" sin asignar. Ajusta los montos o el ingreso.");return}l.forEach(function(x){S.plan.push({id:id(),g:x.g,m:x.m,p:x.p,f:today(),nt:"",k:k})});save();draw();msg("Cargados "+l.length+" gastos a "+nom(k))}
 function fij(){return fijTotales()+fijNuevo()+grp("F","Gastos fijos")+grp("V","Gastos variables")}
 /* ajustes */
 function cl(k,t){
@@ -658,7 +698,7 @@ function setAppIconImage(input){var file=input.files&&input.files[0];if(!file)re
 function clearAppIconImage(){S.ui.appIcon.image="";save();draw()}
 function tileSettings(){var h='<div class="card">'+hd("cftile","Personalizar botones de Inicio","Nombres, iconos, imágenes y colores");return isO("cftile")?h+tileBody()+'</div>':h+'</div>'}
 function tileBody(){
-  var tiles=[['res','Resumen','Consulta general'],['pre','Presupuesto','Montos asignados'],['sal','Salidas','Gastos registrados'],['cue','Cuentas','Saldos y movimientos'],['deu','Deudas','Pagos pendientes'],['fij','Gastos fijos','Control de gastos'],['aju','Ajustes','Personaliza la app']],h='<div><div class="tag" style="margin:8px 0 10px">Cambia título, texto, iconos, imágenes y colores.</div><div class="brand-edit"><b>Título de la pantalla principal</b><input value="'+esc((S.ui&&S.ui.brand&&S.ui.brand.title)||'Presupuesto 2')+'" placeholder="Título" onchange="brandSet(\'title\',this.value)"><label class="lb">Texto debajo del título</label><input value="'+esc((S.ui&&S.ui.brand&&S.ui.brand.sub===undefined)?'Control de tu dinero':((S.ui&&S.ui.brand&&S.ui.brand.sub)||''))+'" placeholder="Subtítulo" onchange="brandSet(\'sub\',this.value)"></div>';
+  var tiles=[['pre','Presupuesto','Montos asignados'],['sal','Salidas','Gastos registrados'],['cue','Cuentas','Saldos y movimientos'],['deu','Deudas','Pagos pendientes'],['fij','Gastos fijos','Control de gastos'],['aju','Ajustes','Personaliza la app']],h='<div><div class="tag" style="margin:8px 0 10px">Cambia título, texto, iconos, imágenes y colores.</div><div class="brand-edit"><b>Título de la pantalla principal</b><input value="'+esc((S.ui&&S.ui.brand&&S.ui.brand.title)||'Presupuesto 2')+'" placeholder="Título" onchange="brandSet(\'title\',this.value)"><label class="lb">Texto debajo del título</label><input value="'+esc((S.ui&&S.ui.brand&&S.ui.brand.sub===undefined)?'Control de tu dinero':((S.ui&&S.ui.brand&&S.ui.brand.sub)||''))+'" placeholder="Subtítulo" onchange="brandSet(\'sub\',this.value)"></div>';
   S.ui=S.ui||{};S.ui.tiles=S.ui.tiles||{};
   tiles.forEach(function(t){var z=S.ui.tiles[t[0]]||{};h+='<div style="border-top:1px solid var(--line);padding:10px 0"><b>'+t[1]+'</b><div class="grid" style="margin-top:7px"><input placeholder="Nombre del botón" value="'+esc(z.name||t[1])+'" onchange="tileSet(\''+t[0]+'\',\'name\',this.value)"><input placeholder="Texto pequeño" value="'+esc(z.sub===undefined?t[2]:z.sub)+'" onchange="tileSet(\''+t[0]+'\',\'sub\',this.value)"></div><div class="grid" style="margin-top:7px"><input placeholder="Emoji o símbolo" value="'+esc(z.icon||'')+'" onchange="tileSet(\''+t[0]+'\',\'icon\',this.value)" maxlength="8"><label class="cp">Color del botón <input type="color" value="'+esc(z.color||'#145DA0')+'" onchange="tileSet(\''+t[0]+'\',\'color\',this.value)"></label></div><label class="cp" style="display:flex;align-items:center;gap:8px;margin-top:7px">Subir icono personalizado <input type="file" accept="image/*" onchange="tileImage(\''+t[0]+'\',this)"></label>'+(z.image?'<button class="ghost" style="margin-top:6px" onclick="tileSet(\''+t[0]+'\',\'image\',\'\')">Quitar imagen</button>':'')+'</div>'});
   return h+'</div></div>';
@@ -670,7 +710,26 @@ function aju(){
   S.ui=S.ui||{};
   return '<div class="card"><h2>📱 Zoom de pantalla</h2><div class="tag" style="margin-bottom:8px">Evita que la pantalla se amplíe accidentalmente con los dedos.</div><label style="display:flex;align-items:center;gap:10px;padding:8px 0"><input type="checkbox" style="width:22px;height:22px" ' +(S.ui.disableZoom?'checked ':'')+ 'onchange="toggleZoom(this.checked)"><span>Bloquear zoom de la aplicación</span></label><div class="tag">Puedes desactivarlo aquí cuando necesites ampliar el contenido.</div></div>'+themeCard()+'<div class="tag" style="margin-bottom:10px">Lo que agregues, cambies o elimines aquí aparece solo en todas las pantallas.</div>'
    +'<div class="card"><h2>Efectos visuales</h2><label style="display:flex;align-items:center;gap:10px;padding:4px 0"><input type="checkbox" style="width:22px;height:22px" '+(S.ui.disableFade?'checked ':'')+'onchange="toggleFade(this.checked)"><span>Quitar el fondo oscurecido al abrir formularios y las animaciones</span></label></div>'+quickCard()+cl("cats","Categorías")+cl("tipos","Tipos de gasto")+cl("cuentas","Cuentas, métodos de pago y entidades")+asCard()+gr()+cl("ubic","Ubicaciones de deudas")+appIconSettings()+tileSettings()+icCard()
-   +'<div class="card"><h2>Respaldo y exportar</h2><div class="tag" style="margin-bottom:8px">Copia tus datos para guardarlos en Notas. Para Excel, pega los gastos en una hoja.</div><button style="width:100%;margin-bottom:8px" onclick="copyText(JSON.stringify(S),\'Respaldo copiado\')">Copiar respaldo completo</button><button style="width:100%;margin-bottom:12px" onclick="copyTsv()">Copiar gastos para Excel</button><textarea id="rs" placeholder="Pega aquí un respaldo para restaurarlo"></textarea><button class="ghost" style="width:100%;border:1px solid var(--line)" onclick="restaurar()">Restaurar respaldo (reemplaza todo)</button></div><div class="tag" style="text-align:center;margin-top:6px">Versión 18</div>'}
+   +'<div class="card"><h2>Datos</h2><button class="alt" style="width:100%" onclick="resetAllData()">Borrar todos los datos</button></div><div class="card"><h2>Respaldo y exportar</h2><div class="tag" style="margin-bottom:8px">Copia tus datos para guardarlos en Notas. Para Excel, pega los gastos en una hoja.</div><button style="width:100%;margin-bottom:8px" onclick="copyText(JSON.stringify(S),\'Respaldo copiado\')">Copiar respaldo completo</button><button style="width:100%;margin-bottom:12px" onclick="copyTsv()">Copiar gastos para Excel</button><textarea id="rs" placeholder="Pega aquí un respaldo para restaurarlo"></textarea><button class="ghost" style="width:100%;border:1px solid var(--line)" onclick="restaurar()">Restaurar respaldo (reemplaza todo)</button></div><div class="tag" style="text-align:center;margin-top:6px">Versión 20</div>'}
+function resetAllData(){
+  if(!confirm("¿Borrar todos los registros y saldos? Se conservarán las cuentas, categorías, gastos fijos y configuración de la aplicación."))return;
+  S.ing={};S.plan=[];S.sal=[];S.acum=[];S.deudas=[];S.pagos=[];S.tcp=[];S.tcm=[];S.vc=[];S.sob=[];S.transfers=[];
+  S.tc.importedSalIds=[];V.ed="";V.sheet="";V.all=false;save();draw();msg("Se borraron los registros. La configuración se conservó.");
+}
+function deleteQuincena(){
+  var k=key();
+  if(!confirm("¿Eliminar todos los registros de "+nom(k)+"? Se quitarán sus presupuestos, salidas, sobrantes, transferencias e ingreso."))return;
+  var ids=S.sal.filter(function(x){return x.k===k}).map(function(x){return x.id});
+  S.tcm=(S.tcm||[]).filter(function(x){return ids.indexOf(x.sourceSalId)<0&&kOfDate(x.f)!==k});
+  S.tcp=(S.tcp||[]).filter(function(x){return kOfDate(x.f)!==k});
+  S.sal=S.sal.filter(function(x){return x.k!==k});
+  S.acum=S.acum.filter(function(x){return kOfDate(x.f)!==k});
+  S.plan=S.plan.filter(function(x){return x.k!==k});
+  S.sob=S.sob.filter(function(x){return x.k!==k});
+  S.transfers=S.transfers.filter(function(x){return x.k!==k});
+  delete S.ing[k];
+  V.ed="";save();draw();msg("Quincena eliminada y saldos recalculados.");
+}
 function toggleFade(enabled){S.ui=S.ui||{};S.ui.disableFade=!!enabled;save();applyFadeSetting();draw()}
 function applyFadeSetting(){document.body.classList.toggle("no-fade",!!(S&&S.ui&&S.ui.disableFade))}
 function toggleZoom(enabled){
@@ -712,7 +771,7 @@ document.addEventListener("gesturestart",function(e){if(S&&S.ui&&S.ui.disableZoo
 applyTheme();applyZoomSetting();applyFadeSetting();try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}compactImages();quickStart();
 function draw(){
   applyFadeSetting();
-  var T={ini:ini,res:res,pre:pre,sal:sal,cue:cue,deu:deu,fij:fij,aju:aju},m={},ap=document.getElementById("app"),sh=document.getElementById("sheet"),tp=document.getElementById("top"),isF=/^(INPUT|SELECT|TEXTAREA)$/;
+  var T={ini:ini,pre:pre,sal:sal,cue:cue,deu:deu,fij:fij,aju:aju},m={},ap=document.getElementById("app"),sh=document.getElementById("sheet"),tp=document.getElementById("top"),isF=/^(INPUT|SELECT|TEXTAREA)$/;
   if(document.querySelectorAll)document.querySelectorAll("#app [id],#sheet [id]").forEach(function(e){if(isF.test(e.tagName))m[e.id]=e.value});
   ap.innerHTML=T[V.tab]();
   if(V.tab!=="ini")ap.innerHTML='<button class="section-back" onclick="go(\'ini\')">← Inicio</button>'+ap.innerHTML;
